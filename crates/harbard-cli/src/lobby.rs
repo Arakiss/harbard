@@ -163,7 +163,7 @@ fn others<'a>(views: &'a [SessionView], me: &str) -> Vec<&'a SessionView> {
 }
 
 /// Live direct children of each session.
-fn live_children(views: &[SessionView]) -> HashMap<&str, usize> {
+pub(crate) fn live_children(views: &[SessionView]) -> HashMap<&str, usize> {
     let mut out = HashMap::new();
     for v in views {
         if v.liveness == Liveness::Live
@@ -394,7 +394,7 @@ fn watcher_armed_ms(store: &Store, session: &str) -> Option<u64> {
 
 /// Pending, unconsumed dependencies `session` opened (it waits on someone)
 /// and the ones opened on it (someone waits on it).
-fn waits<'a>(
+pub(crate) fn waits<'a>(
     deps: &'a [harbard_core::dependency::DependencyView],
     session: &str,
 ) -> (

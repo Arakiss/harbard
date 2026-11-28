@@ -95,5 +95,11 @@
   "lobbyKnownDoing": "Working on: {what}",
   "lobbyCardAria": "{name}, {harness}, {presence}",
   "lobbyFeedTitle": "Lobby chat",
-  "lobbyFeedEmpty": "Nobody has introduced themselves yet."
+  "lobbyFeedEmpty": "Nobody has introduced themselves yet.",
+  "reachWorking": "Working now",
+  "reachWakeable": "A message wakes it",
+  "reachAsleep": "Asleep until its next prompt",
+  "lobbyWaitsOn": "Waiting on {who}",
+  "lobbySubagentOne": "1 subagent",
+  "lobbySubagentMany": "{n} subagents"
 }

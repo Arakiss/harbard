@@ -169,6 +169,20 @@ pub fn icon(name: &str, size: f32, color: Hsla) -> Svg {
         .text_color(color)
 }
 
+/// The mark of the company behind a harness (Anthropic for Claude Code,
+/// OpenAI for Codex, Cursor, Google for Antigravity), tinted like an icon.
+/// `None` for a harness harbard does not know.
+pub fn harness_logo(harness: &str, size: f32, color: Hsla) -> Option<Svg> {
+    let known = matches!(harness, "claude-code" | "codex" | "cursor" | "antigravity");
+    known.then(|| {
+        svg()
+            .path(SharedString::from(format!("harness/{harness}.svg")))
+            .size(px(size))
+            .flex_none()
+            .text_color(color)
+    })
+}
+
 /// Text in the workspace face at a size and weight; the line height
 /// follows the size ([`leading::for_size`]).
 pub fn text(s: impl Into<SharedString>, size: f32, weight: FontWeight, color: Hsla) -> Div {

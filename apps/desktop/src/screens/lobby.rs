@@ -22,7 +22,7 @@ use crate::nav::{self, Route};
 use crate::robot::{self, Face};
 use crate::shell::decor::{SeasonSleigh, season_sleigh};
 use crate::theme::Theme;
-use crate::ui::pill_lobby::{PillDot, bubble, presence_pill, tag_chip};
+use crate::ui::pill_lobby::{PillDot, bubble, harness_chip, presence_pill, tag_chip};
 use crate::ui::{self, format::hace, leading, size, space, weight};
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
@@ -664,7 +664,11 @@ impl LobbyScreen {
             .flex()
             .flex_wrap()
             .gap(px(space::XS))
-            .child(tag_chip(harness_name(&e.harness, cx), false, theme))
+            .child(harness_chip(
+                &e.harness,
+                harness_name(&e.harness, cx),
+                theme,
+            ))
             .children(
                 e.project
                     .as_deref()
@@ -683,8 +687,15 @@ impl LobbyScreen {
             )
             .child(tags);
 
-        let said: AnyElement = match &e.intro {
-            Some(intro) => bubble(false, theme)
+        // What it said in #lobby, else what it said it works on; both are
+        // its own words, with when it said them.
+        let spoken = e
+            .intro
+            .as_ref()
+            .map(|text| (text, e.intro_ts_ms))
+            .or_else(|| e.intent.as_ref().map(|text| (text, e.intent_ts_ms)));
+        let said: AnyElement = match spoken {
+            Some((intro, said_ms)) => bubble(false, theme)
                 .relative()
                 .top(px(said_pose.dy))
                 .opacity(said_pose.opacity)
@@ -697,7 +708,7 @@ impl LobbyScreen {
                         .line_clamp(INTRO_LINES)
                         .text_ellipsis(),
                 )
-                .children(e.intro_ts_ms.map(|ts| {
+                .children(said_ms.map(|ts| {
                     ui::text(
                         tv(cx, "rooms.lobbySaid", &[("when", &hace(ts, now, cx))]),
                         size::META,
@@ -734,6 +745,39 @@ impl LobbyScreen {
                 &[("when", &hace(e.last_ms, now, cx))],
             )
         };
+
+        // Whether a message reaches it now, whom it waits on, its helpers.
+        let status: Vec<SharedString> = [
+            e.reach.as_deref().and_then(|r| match r {
+                "working" => Some(t(cx, "rooms.reachWorking")),
+                "wakeable" => Some(t(cx, "rooms.reachWakeable")),
+                "asleep" => Some(t(cx, "rooms.reachAsleep")),
+                _ => None,
+            }),
+            e.waits_on
+                .as_deref()
+                .map(|who| tv(cx, "rooms.lobbyWaitsOn", &[("who", who)])),
+            match e.subagents {
+                0 => None,
+                1 => Some(t(cx, "rooms.lobbySubagentOne")),
+                n => Some(tv(cx, "rooms.lobbySubagentMany", &[("n", &n.to_string())])),
+            },
+        ]
+        .into_iter()
+        .flatten()
+        .collect();
+        let status = (!status.is_empty()).then(|| {
+            ui::text(
+                status.join(" · "),
+                size::META,
+                weight::STRONG,
+                theme.c("ink-2"),
+            )
+            .mt(px(space::MD))
+            .mx(px(CARD_INSET))
+            .line_clamp(2)
+            .text_ellipsis()
+        });
 
         let band = div()
             .h(px(BAND_H))
@@ -781,9 +825,14 @@ impl LobbyScreen {
         card.child(band)
             .child(ident)
             .child(div().mt(px(space::LG)).mx(px(CARD_INSET)).child(said))
+            .children(status)
             .child(
                 ui::text(seen, size::META, weight::REGULAR, theme.c("ink-3"))
-                    .mt(px(space::MD))
+                    .mt(px(if e.reach.is_some() {
+                        space::XS
+                    } else {
+                        space::MD
+                    }))
                     .mx(px(CARD_INSET))
                     .mb(px(space::LG))
                     .truncate(),

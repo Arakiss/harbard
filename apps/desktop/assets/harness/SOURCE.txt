@@ -1,0 +1,5 @@
+The marks in this folder come from Simple Icons (https://simpleicons.org),
+whose SVG data is released under CC0 1.0. Each mark is a trademark of its
+owner: Anthropic (claude-code.svg), OpenAI (codex.svg), Anysphere's Cursor
+(cursor.svg) and Google (antigravity.svg). harbard shows them only to name
+the tool a session runs in.
