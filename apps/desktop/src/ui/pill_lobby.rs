@@ -69,6 +69,11 @@ pub fn presence_pill(word: impl Into<SharedString>, dot: PillDot, theme: &Theme)
 
 /// A harness or project chip: 20 px, 12/700 on `chip`, mono for a project.
 pub fn tag_chip(label: impl Into<SharedString>, mono: bool, theme: &Theme) -> Div {
+    chip_base(mono, theme).child(label.into())
+}
+
+/// The chip's box and type, without its content.
+fn chip_base(mono: bool, theme: &Theme) -> Div {
     div()
         .flex()
         .flex_none()
@@ -86,6 +91,13 @@ pub fn tag_chip(label: impl Into<SharedString>, mono: bool, theme: &Theme) -> Di
         .overflow_hidden()
         .whitespace_nowrap()
         .text_ellipsis()
+}
+
+/// The harness chip: the company's mark, then the harness's name.
+pub fn harness_chip(harness: &str, label: impl Into<SharedString>, theme: &Theme) -> Div {
+    chip_base(false, theme)
+        .gap(px(5.))
+        .children(super::harness_logo(harness, 12., theme.c("chip-ink")))
         .child(label.into())
 }
 

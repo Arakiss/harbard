@@ -382,11 +382,20 @@ pub struct WorkspaceTile {
 pub struct LobbyEntry {
     pub key: String,
     pub name: String,
-    /// claude-code, codex, cursor, other
+    /// claude-code, codex, cursor, antigravity, other
     pub harness: String,
     pub project: Option<String>,
     pub intro: Option<String>,
     pub intro_ts_ms: Option<u64>,
+    /// What it said it works on (`harbard intent`), and when.
+    pub intent: Option<String>,
+    pub intent_ts_ms: Option<u64>,
+    /// working, wakeable or asleep while live; none otherwise.
+    pub reach: Option<String>,
+    /// The session it waits on, by name.
+    pub waits_on: Option<String>,
+    /// Its live subagents.
+    pub subagents: u32,
     /// live, idle, stale, ended
     pub presence: String,
     pub first_ms: u64,

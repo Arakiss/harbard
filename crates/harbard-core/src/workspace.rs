@@ -669,6 +669,14 @@ pub struct BusSession {
     pub rooms: Vec<String>,
     /// What it last declared with `harbard intent`, if anything.
     pub intent: Option<String>,
+    /// When it declared that intent.
+    pub intent_ms: Option<u64>,
+    /// `working`, `wakeable` or `asleep` for a live session, from serve.
+    pub reach: Option<&'static str>,
+    /// The session a pending dependency of its own waits on, by name.
+    pub waits_on: Option<String>,
+    /// Its live subagents.
+    pub subagents: u32,
 }
 
 impl From<&SessionView> for BusSession {
@@ -687,6 +695,10 @@ impl From<&SessionView> for BusSession {
             idle: s.idle,
             rooms: Vec::new(),
             intent: s.intent.clone(),
+            intent_ms: None,
+            reach: None,
+            waits_on: None,
+            subagents: 0,
         }
     }
 }
@@ -1038,6 +1050,16 @@ pub struct LobbyCard {
     /// The latest thing it said in `#lobby`.
     pub intro: Option<String>,
     pub intro_ts_ms: Option<u64>,
+    /// What it said it works on (`harbard intent`), and when.
+    pub intent: Option<String>,
+    pub intent_ts_ms: Option<u64>,
+    /// `working`, `wakeable` or `asleep` while live: whether a warning
+    /// reaches it now. `None` for a session that is not live.
+    pub reach: Option<&'static str>,
+    /// The session it waits on through a pending dependency, by name.
+    pub waits_on: Option<String>,
+    /// How many subagents it runs now.
+    pub subagents: u32,
     /// `live`, `idle`, `stale` or `ended`.
     pub presence: &'static str,
     pub first_ms: u64,
@@ -3759,6 +3781,11 @@ fn lobby_cards(
                 .map(|r| repo_name(&repo_of(r))),
             intro,
             intro_ts_ms,
+            intent: s.intent.clone().filter(|t| !t.trim().is_empty()),
+            intent_ts_ms: s.intent_ms,
+            reach: s.reach,
+            waits_on: s.waits_on.clone(),
+            subagents: s.subagents,
             presence,
             first_ms: s.first_ms,
             last_ms: s.last_ms,
@@ -3773,6 +3800,11 @@ fn lobby_cards(
             project: a.channels.first().cloned(),
             intro,
             intro_ts_ms,
+            intent: None,
+            intent_ts_ms: None,
+            reach: None,
+            waits_on: None,
+            subagents: 0,
             presence: match (a.lost, a.presence) {
                 (true, _) => "stale",
                 (_, "working") => "live",
@@ -4081,6 +4113,10 @@ mod tests {
             idle: false,
             rooms: Vec::new(),
             intent: None,
+            intent_ms: None,
+            reach: None,
+            waits_on: None,
+            subagents: 0,
         }
     }
 
@@ -6268,6 +6304,10 @@ mod tests {
             idle: false,
             rooms: Vec::new(),
             intent: None,
+            intent_ms: None,
+            reach: None,
+            waits_on: None,
+            subagents: 0,
         }];
         let v = w.view();
         let ch = v.channels.iter().find(|c| c.id == "harbard").unwrap();
@@ -6317,6 +6357,10 @@ mod tests {
             idle: false,
             rooms: Vec::new(),
             intent: None,
+            intent_ms: None,
+            reach: None,
+            waits_on: None,
+            subagents: 0,
         };
         w.sessions = vec![
             session(LEAD, Liveness::Live),
@@ -6366,6 +6410,10 @@ mod tests {
             idle: false,
             rooms: Vec::new(),
             intent: None,
+            intent_ms: None,
+            reach: None,
+            waits_on: None,
+            subagents: 0,
         }
     }
 
@@ -7851,6 +7899,24 @@ mod tests {
             NOW - 10_000 + 5,
             "oldest of the kept window"
         );
+    }
+
+    #[test]
+    fn a_lobby_card_carries_what_the_session_works_on_and_whether_it_hears() {
+        let mut w = World::new(vec![]);
+        w.sessions[0].main = true;
+        w.sessions[0].intent = Some("Moving the store to one log".into());
+        w.sessions[0].intent_ms = Some(NOW - 7 * MIN);
+        w.sessions[0].reach = Some("asleep");
+        w.sessions[0].waits_on = Some("Owen".into());
+        w.sessions[0].subagents = 3;
+        let v = w.view();
+        let card = &v.lobby[0];
+        assert_eq!(card.intent.as_deref(), Some("Moving the store to one log"));
+        assert_eq!(card.intent_ts_ms, Some(NOW - 7 * MIN));
+        assert_eq!(card.reach, Some("asleep"));
+        assert_eq!(card.waits_on.as_deref(), Some("Owen"));
+        assert_eq!(card.subagents, 3);
     }
 
     #[test]

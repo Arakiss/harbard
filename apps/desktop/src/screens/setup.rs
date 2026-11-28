@@ -652,6 +652,7 @@ impl SetupScreen {
                         .flex()
                         .items_center()
                         .gap(px(space::MD))
+                        .children(ui::harness_logo(&h.harness, 16., theme.c("ink")))
                         .child(character::text_px(
                             harness_label(&h.harness, cx),
                             size::BODY,

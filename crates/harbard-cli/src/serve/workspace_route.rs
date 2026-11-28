@@ -1052,10 +1052,30 @@ pub fn view_scoped(
     session_views.retain(|v| session_gate.get(&v.session).copied().unwrap_or(false));
     let aliases = harbard_core::alias::read(store);
     let memberships = harbard_core::membership::read(store);
+    // What the Lobby says of each session beside its name: when it said what
+    // it works on, whether a warning reaches it now, whom it waits on and how
+    // many subagents it runs (the same facts `harbard ping` prints).
+    let said = crate::lobby::intent_times(events);
+    let deps = crate::dependency::cached_views(store).unwrap_or_default();
+    let children = crate::lobby::live_children(&session_views);
     let sessions: Vec<BusSession> = session_views
         .iter()
         .map(|s| {
             let mut b = BusSession::from(s);
+            b.intent_ms = said.get(s.session.as_str()).copied();
+            b.reach =
+                (s.liveness == query::Liveness::Live).then(|| crate::lobby::reach(store, s).key());
+            b.waits_on = crate::lobby::waits(&deps, &s.session).0.first().map(|d| {
+                let name = harbard_core::alias::get(&aliases, &d.responder_session)
+                    .unwrap_or_else(|| harbard_core::alias::preferred(&d.responder_session));
+                harbard_core::alias::display(&name)
+            });
+            b.subagents = children
+                .get(s.session.as_str())
+                .copied()
+                .unwrap_or(0)
+                .try_into()
+                .unwrap_or(u32::MAX);
             b.rooms = harbard_core::membership::channels_for(
                 &memberships,
                 &s.session,
