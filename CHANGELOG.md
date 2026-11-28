@@ -4,6 +4,10 @@ Harbard is alpha. Interfaces and the on-disk store may still change between rele
 
 ## Unreleased
 
+### Fixed
+
+- The agent card's Now line ends a long description with an ellipsis and keeps its elapsed time, instead of cutting the words at the card's edge and losing the time.
+
 ### Changed
 
 - Pushing a release tag publishes the release by itself: the workflow builds and signs the binaries, then sets the title from the tag and the notes from this changelog. `just release` no longer waits on GitHub or polls it.
