@@ -10,6 +10,7 @@ pub mod cmd;
 pub mod notes;
 pub mod run;
 
+use std::fs;
 use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
@@ -559,6 +560,167 @@ pub fn doctor_text(store: &Store) -> String {
         None => "not checked yet · harbard update --check".to_string(),
     };
     format!("{:<12} {what}", "update")
+}
+
+/// `harbard doctor`'s app line: whether the installed desktop app was built
+/// from the source checkout's channel tip, read from the newest install
+/// receipt (`target/desktop-installs/*.json`, written by `just update`).
+///
+/// A version number does not tell it: on 2026-11-27 app and CLI both read
+/// 0.3.0-alpha.16 while the app predated Antigravity support by sixteen days
+/// and named every Antigravity session "Other harness". The receipt's
+/// revision does. Only commits that touch the app or the crates it is built
+/// from make it stale. Advisory, like the update line; `None` when no app is
+/// installed or there is no source checkout to compare with.
+pub struct AppCheck {
+    pub text: String,
+    pub json: Value,
+    pub stale: bool,
+}
+
+pub fn app_check(store: &Store) -> Option<AppCheck> {
+    let prefs = Prefs::load(store);
+    let repo = source(&prefs)?;
+    let channel = prefs.channel.as_str();
+    let receipt = newest_receipt(&repo.join("target").join("desktop-installs"));
+    let installed: Vec<PathBuf> = receipt
+        .as_ref()
+        .map(|r| r.apps.iter().map(PathBuf::from).collect::<Vec<_>>())
+        .unwrap_or_default()
+        .into_iter()
+        .chain(default_app_paths())
+        .filter(|p| app_executable(p).is_file())
+        .collect();
+    let first = installed.first()?.clone();
+    let line = |what: String| format!("{:<12} {what}", "app");
+    let Some(receipt) = receipt else {
+        return Some(AppCheck {
+            text: line(format!(
+                "{} has no install receipt, so nothing says what it was built from · just update",
+                first.display()
+            )),
+            json: json!({ "status": "unknown", "path": first }),
+            stale: true,
+        });
+    };
+    // The receipt speaks for an app only while the app is the build it hashed.
+    let current = fs::read(app_executable(&first))
+        .ok()
+        .map(|b| harbard_core::sha256_hex(&b));
+    if current.as_deref() != receipt.executable_for(&first) {
+        return Some(AppCheck {
+            text: line(format!(
+                "{} is not the build its newest receipt describes · just update",
+                first.display()
+            )),
+            json: json!({ "status": "unknown", "path": first }),
+            stale: true,
+        });
+    }
+    let short: String = receipt.revision.chars().take(7).collect();
+    let behind = git(
+        &repo,
+        &[
+            "rev-list",
+            "--count",
+            &format!("{}..{channel}", receipt.revision),
+            "--",
+            "apps/desktop",
+            "crates",
+            "Cargo.lock",
+        ],
+        LOCAL_TIMEOUT,
+    )
+    .ok()
+    .and_then(|n| n.trim().parse::<u64>().ok());
+    let (status, what, stale) = match behind {
+        Some(0) => (
+            "current",
+            format!("built from {short} · current with {channel}"),
+            false,
+        ),
+        Some(n) => (
+            "stale",
+            format!(
+                "built from {short} · {n} newer commit(s) on {channel} change it · just update"
+            ),
+            true,
+        ),
+        None => (
+            "unknown",
+            format!("built from {short}, which {channel} does not contain · just update"),
+            true,
+        ),
+    };
+    Some(AppCheck {
+        text: line(what),
+        json: json!({
+            "status": status,
+            "path": first,
+            "revision": receipt.revision,
+            "behind": behind,
+            "channel": channel,
+        }),
+        stale,
+    })
+}
+
+/// What one install receipt says, as far as the app check needs it.
+struct Receipt {
+    revision: String,
+    apps: Vec<String>,
+    executables: Vec<(String, String)>,
+}
+
+impl Receipt {
+    fn executable_for(&self, app: &Path) -> Option<&str> {
+        let app = app.display().to_string();
+        self.executables
+            .iter()
+            .find(|(path, _)| *path == app)
+            .map(|(_, sha)| sha.as_str())
+    }
+}
+
+/// The receipt whose name sorts last: names start with a UTC timestamp.
+fn newest_receipt(dir: &Path) -> Option<Receipt> {
+    let mut names: Vec<PathBuf> = fs::read_dir(dir)
+        .ok()?
+        .flatten()
+        .map(|e| e.path())
+        .filter(|p| p.extension().is_some_and(|x| x == "json"))
+        .collect();
+    names.sort();
+    let raw: Value = serde_json::from_slice(&fs::read(names.last()?).ok()?).ok()?;
+    let revision = raw["source"]["revision"].as_str()?.to_string();
+    let executables: Vec<(String, String)> = raw["installed_apps"]
+        .as_array()?
+        .iter()
+        .filter_map(|a| {
+            Some((
+                a["path"].as_str()?.to_string(),
+                a["executable_sha256"].as_str()?.to_string(),
+            ))
+        })
+        .collect();
+    let apps = executables.iter().map(|(p, _)| p.clone()).collect();
+    Some(Receipt {
+        revision,
+        apps,
+        executables,
+    })
+}
+
+fn default_app_paths() -> Vec<PathBuf> {
+    let mut out = vec![PathBuf::from("/Applications/harbard.app")];
+    if let Some(home) = std::env::var_os("HOME") {
+        out.push(PathBuf::from(home).join("Applications").join("harbard.app"));
+    }
+    out
+}
+
+fn app_executable(app: &Path) -> PathBuf {
+    app.join("Contents").join("MacOS").join("harbard-desktop")
 }
 
 pub fn doctor_json(store: &Store) -> Value {
