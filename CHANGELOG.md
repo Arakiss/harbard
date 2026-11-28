@@ -4,6 +4,8 @@ Harbard is alpha. Interfaces and the on-disk store may still change between rele
 
 ## Unreleased
 
+## 0.3.0-alpha.19 — 2026-11-29
+
 ### Added
 
 - **Everything**, first in the sidebar and where the app now opens: what needs you, who is in a turn and on what, and what was said since you last looked, then every message of every channel and workspace, newest first, under the channel and workspace it was said in. A line marks where the new ones end, a chip per busy channel narrows the stream, and the line above a message opens its channel in its own workspace to answer there.
