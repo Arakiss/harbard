@@ -11,7 +11,7 @@
 //!   many sessions work elsewhere.
 //! - [`intent_hold`]: the first stop of a session that never said what it
 //!   works on is held once, with the one line it has to write.
-//! - [`announce`]: the first intent reaches the live sessions of the same
+//! - [`announcement`]: the first intent reaches the live sessions of the same
 //!   checkout as one quiet note, so a peer learns of a newcomer before both
 //!   touch the same files.
 //! - [`reach`]: whether a session is working, waiting with a watcher that a
