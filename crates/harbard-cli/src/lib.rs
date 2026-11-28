@@ -4454,6 +4454,13 @@ fn cmd_brief(store: &Store, common: &Common, touch: bool, now: u64) -> i32 {
             if unknown && state.hb == 0 {
                 let hello = build_event(&ctx, EventKind::Hello, "", None, now);
                 self_heal_hello(store, &hello); // best-effort; never breaks a session
+            } else if needs_parent(&read.events, &ctx) {
+                // A subagent whose hello was written before its parent could
+                // be read (Antigravity's index, a Codex spawn edge) would stay
+                // a top-level session for good; one hello carrying the parent
+                // nests it under its lead from now on.
+                let hello = build_event(&ctx, EventKind::Hello, "", None, now);
+                self_heal_hello(store, &hello);
             }
             // Name any session that predates F5, on the same self-heal principle
             // as the missing hello above: a session already running when aliases
@@ -4579,6 +4586,15 @@ fn cmd_brief(store: &Store, common: &Common, touch: bool, now: u64) -> i32 {
         }
     }
     0
+}
+
+/// A session that now knows its parent while none of its events says so.
+fn needs_parent(events: &[Event], ctx: &Context) -> bool {
+    ctx.parent.is_some()
+        && events.iter().any(|e| e.session == ctx.session)
+        && !events
+            .iter()
+            .any(|e| e.session == ctx.session && e.parent.is_some())
 }
 
 fn cmd_setup(store: &Store, common: &Common, dry_run: bool, now: u64) -> i32 {

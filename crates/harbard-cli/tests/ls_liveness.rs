@@ -330,3 +330,96 @@ fn an_antigravity_subagent_takes_its_parent_from_the_conversation_index() {
     assert_eq!(row("helper-conv")["role"], "herd");
     assert!(row("lead-conv")["parent"].is_null());
 }
+
+/// A subagent whose hello was written before Antigravity's index named its
+/// parent (an older harbard, or an index not yet written) stays a root; its
+/// next hook writes the parent, and it nests from then on.
+#[test]
+fn a_subagent_seen_before_its_parent_was_known_nests_at_its_next_hook() {
+    let home = Home::new();
+    let now = now_ms();
+    hello_line(&home, "lead-conv", None, now - 9_000);
+    hello_line(&home, "late-helper", None, now - 8_000);
+    let user = home.0.join("user");
+    let data = user.join(".gemini").join("antigravity-cli");
+    fs::create_dir_all(&data).unwrap();
+    let made = Command::new("sqlite3")
+        .arg(data.join("conversation_summaries.db"))
+        .arg(
+            "CREATE TABLE conversation_summaries (conversation_id text PRIMARY KEY, \
+             parent_conversation_id text NOT NULL DEFAULT '', agent_name text NOT NULL DEFAULT ''); \
+             INSERT INTO conversation_summaries VALUES ('lead-conv', '', ''); \
+             INSERT INTO conversation_summaries VALUES ('late-helper', 'lead-conv', 'verifier');",
+        )
+        .status()
+        .unwrap();
+    assert!(made.success());
+    let parent_of = |rows: &[Value]| {
+        rows.iter()
+            .find(|r| r["session"] == "late-helper")
+            .map(|r| r["parent"].clone())
+            .unwrap()
+    };
+    assert!(
+        parent_of(&home.ls(false)).is_null(),
+        "a root before its next hook"
+    );
+
+    let mut child = Command::new(env!("CARGO_BIN_EXE_harbard"))
+        .env_clear()
+        .env("HOME", &user)
+        .args(["brief", "--touch", "--hook", "antigravity"])
+        .args(["--home", home.0.to_str().unwrap()])
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped())
+        .spawn()
+        .unwrap();
+    let payload = json!({
+        "hookEventName": "PreInvocation",
+        "invocationNum": 0,
+        "conversationId": "late-helper",
+        "cwd": home.0,
+    });
+    child
+        .stdin
+        .take()
+        .unwrap()
+        .write_all(payload.to_string().as_bytes())
+        .unwrap();
+    assert!(child.wait_with_output().unwrap().status.success());
+
+    assert_eq!(parent_of(&home.ls(false)), "lead-conv");
+    // Once is enough: a second hook writes no second hello.
+    let hellos = || {
+        fs::read_dir(home.0.join("events"))
+            .unwrap()
+            .flatten()
+            .map(|f| fs::read_to_string(f.path()).unwrap())
+            .collect::<String>()
+            .matches("\"session\":\"late-helper\"")
+            .count()
+    };
+    let before = hellos();
+    let again = Command::new(env!("CARGO_BIN_EXE_harbard"))
+        .env_clear()
+        .env("HOME", &user)
+        .args([
+            "brief",
+            "--touch",
+            "--hook",
+            "antigravity",
+            "--session",
+            "late-helper",
+        ])
+        .args([
+            "--home",
+            home.0.to_str().unwrap(),
+            "--cwd",
+            home.0.to_str().unwrap(),
+        ])
+        .output()
+        .unwrap();
+    assert!(again.status.success());
+    assert_eq!(hellos(), before, "the parent is written once");
+}
