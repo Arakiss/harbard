@@ -661,6 +661,54 @@ fn bus_notes_within(events: &[Event], now: u64, window_ms: u64) -> Vec<BusNote> 
             repo: e.repository().map(str::to_string),
             note_ref: e.note_ref.clone(),
             kind: e.kind.as_str().to_string(),
+            to_repo: None,
+            to_session: None,
+            names: Default::default(),
+        });
+    }
+    out
+}
+
+/// What sessions said to one another within `window_ms`: notes to a
+/// repository, or to one session that is not an operator's. Notes for the
+/// operator are [`bus_notes_within`]'s; a note answering an operator note
+/// rides that note's trail and is not here either.
+fn peer_notes_within(events: &[Event], now: u64, window_ms: u64) -> Vec<BusNote> {
+    let operator_ids: std::collections::HashSet<&str> = events
+        .iter()
+        .filter(|e| e.event == EventKind::Note && e.is_operator())
+        .map(|e| e.id.as_str())
+        .collect();
+    let mut out = Vec::new();
+    for e in events {
+        if e.event != EventKind::Note
+            || e.is_operator()
+            || e.role == Role::Operator
+            || now.saturating_sub(query::event_ms(e)) > window_ms
+            || e.note_ref
+                .as_deref()
+                .is_some_and(|r| operator_ids.contains(r))
+        {
+            continue;
+        }
+        let (to_repo, to_session) = match &e.to {
+            Some(to) if to.kind == RecipientKind::Repo => (Some(to.value.clone()), None),
+            Some(to) if to.kind == RecipientKind::Session && !to.value.starts_with("operator@") => {
+                (None, Some(to.value.clone()))
+            }
+            _ => continue,
+        };
+        out.push(BusNote {
+            id: e.id.clone(),
+            ts_ms: query::event_ms(e),
+            session: e.session.clone(),
+            text: e.text.clone(),
+            repo: e.repository().map(str::to_string),
+            note_ref: e.note_ref.clone(),
+            kind: e.kind.as_str().to_string(),
+            to_repo,
+            to_session,
+            names: Default::default(),
         });
     }
     out
@@ -1102,6 +1150,20 @@ pub fn view_scoped(
     });
     let mut bus = bus_notes_within(events, now, scope.bus_notes_ms);
     bus.retain(|b| gate.holds(b.repo.as_deref()));
+    let mut peer = peer_notes_within(events, now, scope.bus_notes_ms);
+    peer.retain(|b| gate.holds(b.to_repo.as_deref().or(b.repo.as_deref())));
+    // Each note carries the aliases of its author and addressee, for a
+    // session that has left the window and would read "session 6c9d4dad".
+    for b in bus.iter_mut().chain(peer.iter_mut()) {
+        for s in [Some(b.session.clone()), b.to_session.clone()]
+            .into_iter()
+            .flatten()
+        {
+            if let Some(a) = harbard_core::alias::get(&aliases, &s) {
+                b.names.insert(s, harbard_core::alias::display(&a));
+            }
+        }
+    }
     let temp_dirs = temp_dirs();
     let names = workshop_names(store, team, &sessions, &temp_dirs, now);
     let since = now.saturating_sub(DELIVERY_WINDOW_MS);
@@ -1178,6 +1240,7 @@ pub fn view_scoped(
         sessions: &sessions,
         notes: &notes,
         bus_notes: &bus,
+        peer_notes: &peer,
         temp_dirs: &temp_dirs,
         names: &names,
         deliveries: &deliveries,
@@ -1596,6 +1659,29 @@ fn bodies(
     attach_shipments(&mut v, running.as_deref(), console.as_deref(), &home);
     let mut out = serde_json::to_value(&v).unwrap_or_else(|e| json!({ "error": e.to_string() }));
     out["workspace"] = json!(current_id);
+    // The whole hub's read says where each project channel lives and what
+    // each workspace is called, so a message read there can be opened in
+    // its own workspace (Everything).
+    if whole && let Some(set) = placement.registry() {
+        let homes: serde_json::Map<String, Value> = v
+            .channels
+            .iter()
+            .filter(|c| !c.repo.is_empty())
+            .filter_map(|c| {
+                set.workspaces
+                    .iter()
+                    .find(|w| placement.gate_of(&w.id).holds(Some(&c.repo)))
+                    .map(|w| (c.id.clone(), json!(w.id)))
+            })
+            .collect();
+        let names: serde_json::Map<String, Value> = set
+            .workspaces
+            .iter()
+            .map(|w| (w.id.clone(), json!(w.name)))
+            .collect();
+        out["channel_workspaces"] = Value::Object(homes);
+        out["workspace_names"] = Value::Object(names);
+    }
     let tiles = match &current {
         Some(id) => tiles(
             store,
@@ -4492,6 +4578,47 @@ mod tests {
             std::fs::write(&p, fixed).unwrap();
         }
         id
+    }
+
+    #[test]
+    fn notes_between_sessions_are_read_for_their_channels_and_none_for_the_operator() {
+        let home = TempHome::new();
+        let store = Store::at(home.path());
+        let now = clock::now_ms();
+        hello(&store, LEAD, now);
+        let to_repo = bus(&store, "peer-session", EventKind::Note, "rebuilt", None);
+        let to_peer = bus(&store, "peer-session", EventKind::Note, "take it?", None);
+        let to_operator = bus(&store, "peer-session", EventKind::Note, "for you", None);
+        let broadcast = bus(&store, "peer-session", EventKind::Note, "everyone", None);
+        let mut events = all_events(&store);
+        let address = |events: &mut Vec<Event>, id: &str, kind: RecipientKind, value: &str| {
+            if let Some(e) = events.iter_mut().find(|e| e.id == id) {
+                e.to = Some(Recipient {
+                    kind,
+                    value: value.into(),
+                });
+            }
+        };
+        address(&mut events, &to_repo, RecipientKind::Repo, "/work/harbard");
+        address(&mut events, &to_peer, RecipientKind::Session, LEAD);
+        address(
+            &mut events,
+            &to_operator,
+            RecipientKind::Session,
+            "operator@desk",
+        );
+        let peer = peer_notes_within(&events, now, BUS_NOTE_WINDOW_MS);
+        let ids: Vec<&str> = peer.iter().map(|n| n.id.as_str()).collect();
+        assert_eq!(ids, vec![to_repo.as_str(), to_peer.as_str()]);
+        assert_eq!(peer[0].to_repo.as_deref(), Some("/work/harbard"));
+        assert_eq!(peer[1].to_session.as_deref(), Some(LEAD));
+        // The operator's notes and broadcasts stay bus_notes_within's.
+        let operator: Vec<String> = bus_notes_within(&events, now, BUS_NOTE_WINDOW_MS)
+            .into_iter()
+            .map(|n| n.id)
+            .collect();
+        assert!(operator.contains(&to_operator) && operator.contains(&broadcast));
+        assert!(!operator.contains(&to_repo) && !operator.contains(&to_peer));
     }
 
     #[test]

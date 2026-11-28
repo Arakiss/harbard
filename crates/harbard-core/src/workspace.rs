@@ -72,6 +72,9 @@ pub const LEAD_AUTHOR: &str = "Claude · lead";
 pub const LEAD_ROLE: &str = "lead";
 /// Default minutes before an operator note with no answer goes to "Needs you".
 pub const UNANSWERED_MIN: u64 = 10;
+/// The id prefix of a note between sessions ([`Inputs::peer_notes`]).
+pub const PEER_PREFIX: &str = "peer:";
+
 /// A repository quiet this long moves to "More channels".
 pub const CHANNEL_QUIET_MS: u64 = 14 * 24 * 3_600_000;
 /// A room shows its newest messages here; older ones come from its history.
@@ -717,6 +720,14 @@ pub struct BusNote {
     pub note_ref: Option<String>,
     /// `fyi`, `warning`, `ask` or `handoff`; a handoff is a Needs you card.
     pub kind: String,
+    /// A note between sessions ([`Inputs::peer_notes`]): the repository it
+    /// was addressed to.
+    pub to_repo: Option<String>,
+    /// A note between sessions: the one session it was addressed to.
+    pub to_session: Option<String>,
+    /// Names by session from the bus's aliases, for an author or an
+    /// addressee no longer in the window ("session 6c9d4dad" otherwise).
+    pub names: BTreeMap<String, String>,
 }
 
 /// An operator note addressed to one session.
@@ -825,6 +836,10 @@ pub struct Inputs<'a> {
     pub sessions: &'a [BusSession],
     pub notes: &'a [OperatorNote],
     pub bus_notes: &'a [BusNote],
+    /// What sessions said to one another: notes to a repository or to one
+    /// session that is not the operator's. Shown in channels, never as
+    /// something for the operator to answer.
+    pub peer_notes: &'a [BusNote],
     /// Extra temp dirs (`$TMPDIR`) besides [`naming::TEMP_DIRS`].
     pub temp_dirs: &'a [String],
     /// Workshop names by agent key ([`crate::workshop::Registry`]); an agent
@@ -1028,8 +1043,13 @@ pub struct Channel {
     /// Newest real activity: a write, a message, a live session. Running git
     /// to read a repository is not activity.
     pub active_ms: u64,
-    /// No activity in [`CHANNEL_QUIET_MS`]: under "More channels".
+    /// Under "More projects": no activity in [`CHANNEL_QUIET_MS`], or
+    /// nothing said in it and nobody working in it now.
     pub quiet: bool,
+    /// A project channel that never had any activity: not listed until
+    /// someone works there.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub unused: bool,
     /// Messages newer than the channel's read mark.
     pub unread: usize,
     /// Why the channel is here: the agents and sessions that wrote in it,
@@ -1227,6 +1247,9 @@ pub struct Message {
     pub delivery: Option<NoteDelivery>,
     /// The `@` tokens in it that name someone (highlighted).
     pub mentions: Vec<String>,
+    /// A note from one session to another: the name of the one it was for.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub to: Option<String>,
 }
 
 /// A file under the harbard home's attachments folder.
@@ -2203,6 +2226,7 @@ pub fn build(inp: &Inputs<'_>) -> WorkspaceView {
                     &format!("{} {}", m.first_line, m.body.as_deref().unwrap_or("")),
                     &handles,
                 ),
+                to: None,
             });
         }
         // Operator notes addressed to this agent through its lead.
@@ -2262,6 +2286,7 @@ pub fn build(inp: &Inputs<'_>) -> WorkspaceView {
                     ..note_delivery(&[n], &lead_sessions)
                 }),
                 mentions: mentions_in(body, &handles),
+                to: None,
             });
         }
         // What this session said to the operator on the bus, unprompted.
@@ -2688,6 +2713,7 @@ pub fn build(inp: &Inputs<'_>) -> WorkspaceView {
             attachments: operator_attachments(&body, inp.attachment),
             delivery: Some(delivery),
             mentions: mentions_in(&body, &handles),
+            to: None,
         };
         for r in copies.iter().flat_map(|c| c.trail.replies.iter()) {
             let reply = bus_reply_message(
@@ -2733,6 +2759,31 @@ pub fn build(inp: &Inputs<'_>) -> WorkspaceView {
             &handles,
             inp.attachment,
         ));
+    }
+    // What sessions said to one another: a note to a repository in that
+    // repository's channel, a note to one session in its author's channel,
+    // naming the session it was for. Read-only talk for the operator to
+    // follow: it never counts as unread and never asks them for anything.
+    for b in inp.peer_notes {
+        let repo = b.to_repo.as_deref().or(b.repo.as_deref());
+        let Some(ch) = repo.and_then(|r| chan(&repo_of(r))) else {
+            continue;
+        };
+        let mut m = bus_message(
+            b,
+            "",
+            &[ch],
+            &session_name,
+            &lead_sessions,
+            &handles,
+            inp.attachment,
+        );
+        m.id = format!("{PEER_PREFIX}{}", b.id);
+        m.to = b
+            .to_session
+            .as_deref()
+            .map(|s| known_name(session_name(s), s, &b.names));
+        messages.push(m);
     }
     // What was said in rooms: the newest of each, kept whole and in order.
     let mut shown_per_room: HashMap<&str, usize> = HashMap::new();
@@ -2860,8 +2911,10 @@ pub fn build(inp: &Inputs<'_>) -> WorkspaceView {
         c.needs = now.saturating_sub(b.ts_ms) <= ACTIVE_MS;
         cards.push(c);
     }
-    // A bus note answering another one sits in its thread.
-    let refs: HashMap<String, String> = inp
+    // A bus note answering another one sits in its thread; so does a note
+    // between sessions answering another one, or a note for the operator.
+    let shown: BTreeSet<String> = messages.iter().map(|m| m.id.clone()).collect();
+    let mut refs: HashMap<String, String> = inp
         .bus_notes
         .iter()
         .filter_map(|b| {
@@ -2870,7 +2923,17 @@ pub fn build(inp: &Inputs<'_>) -> WorkspaceView {
                 .map(|r| (format!("bus:{}", b.id), format!("bus:{r}")))
         })
         .collect();
-    let shown: BTreeSet<String> = messages.iter().map(|m| m.id.clone()).collect();
+    for b in inp.peer_notes {
+        let Some(r) = b.note_ref.as_ref() else {
+            continue;
+        };
+        let parent = [format!("{PEER_PREFIX}{r}"), format!("bus:{r}")]
+            .into_iter()
+            .find(|p| shown.contains(p));
+        if let Some(parent) = parent {
+            refs.insert(format!("{PEER_PREFIX}{}", b.id), parent);
+        }
+    }
     let mut threads_of: Vec<(String, String)> = Vec::new();
     for m in messages.iter_mut() {
         if let Some(parent) = refs.get(&m.id).filter(|p| shown.contains(*p)) {
@@ -3017,6 +3080,13 @@ pub fn build(inp: &Inputs<'_>) -> WorkspaceView {
                 .collect();
             recent.sort_by(|a, b| b.1.cmp(a.1).then(a.0.cmp(b.0)));
             let recent: Vec<String> = recent.into_iter().map(|(k, _)| k.clone()).collect();
+            // A channel with nothing to read and nobody working in it now
+            // folds under "More projects" whatever its age (HRB-11); one
+            // that never had any activity is not listed at all.
+            let said = messages.iter().any(|m| m.channels.contains(&id));
+            let working = reach == "ready" || now.saturating_sub(active_ms) <= ACTIVE_MS;
+            let quiet = now.saturating_sub(active_ms) > CHANNEL_QUIET_MS || (!said && !working);
+            let unused = active_ms == 0 && !said;
             Some(Channel {
                 kind: "project",
                 purpose: None,
@@ -3027,7 +3097,8 @@ pub fn build(inp: &Inputs<'_>) -> WorkspaceView {
                 readers,
                 reach,
                 active_ms,
-                quiet: now.saturating_sub(active_ms) > CHANNEL_QUIET_MS,
+                quiet,
+                unused,
                 unread,
                 warnings: writer_warnings
                     .iter()
@@ -3114,6 +3185,7 @@ pub fn build(inp: &Inputs<'_>) -> WorkspaceView {
             reach,
             active_ms: last_ms,
             quiet: !room.built_in && now.saturating_sub(last_ms) > CHANNEL_QUIET_MS,
+            unused: false,
             unread,
             recent: Vec::new(),
         });
@@ -3527,8 +3599,19 @@ fn with_more(sentence: String, more: Option<String>) -> String {
 /// A note written to a channel or to the operator (an operator note, a bus
 /// note, a reply on the bus), as opposed to a line of an agent's own
 /// conversation with its lead.
+/// `shown`, unless it is the "session 6c9d4dad" stand-in and the bus's
+/// aliases name that session.
+fn known_name(shown: String, session: &str, names: &BTreeMap<String, String>) -> String {
+    if shown.starts_with("session ")
+        && let Some(n) = names.get(session)
+    {
+        return n.clone();
+    }
+    shown
+}
+
 fn said_in_channel(m: &Message) -> bool {
-    ["note:", "bus:", "reply:", "room:"]
+    ["note:", "bus:", "reply:", "room:", PEER_PREFIX]
         .iter()
         .any(|p| m.id.starts_with(p))
 }
@@ -3577,6 +3660,7 @@ fn bus_reply_message(
         attachments,
         delivery: None,
         mentions: Vec::new(),
+        to: None,
     }
 }
 
@@ -3628,7 +3712,7 @@ fn bus_message(
         } else {
             "session"
         },
-        author: name(&b.session),
+        author: known_name(name(&b.session), &b.session, &b.names),
         ts_ms: b.ts_ms,
         text,
         body: without_attached(note.body, &attachments),
@@ -3654,6 +3738,7 @@ fn bus_message(
         attachments,
         delivery: None,
         mentions: mentions_in(&b.text, handles),
+        to: None,
     }
 }
 
@@ -3673,6 +3758,9 @@ pub fn room_message(
         repo: n.repo.clone(),
         note_ref: n.note_ref.clone(),
         kind: n.kind.clone(),
+        to_repo: None,
+        to_session: None,
+        names: BTreeMap::new(),
     };
     let author = if n.operator {
         operator.to_string()
@@ -4147,6 +4235,7 @@ mod tests {
         sessions: Vec<BusSession>,
         notes: Vec<OperatorNote>,
         bus_notes: Vec<BusNote>,
+        peer_notes: Vec<BusNote>,
         names: BTreeMap<String, crate::workshop::Entry>,
         deliveries: Vec<Delivery>,
         receipts: Vec<Receipt>,
@@ -4168,6 +4257,7 @@ mod tests {
                 sessions: vec![session(LEAD, Liveness::Live)],
                 notes: Vec::new(),
                 bus_notes: Vec::new(),
+                peer_notes: Vec::new(),
                 names: BTreeMap::new(),
                 deliveries: Vec::new(),
                 receipts: Vec::new(),
@@ -4189,6 +4279,7 @@ mod tests {
                 sessions: &self.sessions,
                 notes: &self.notes,
                 bus_notes: &self.bus_notes,
+                peer_notes: &self.peer_notes,
                 temp_dirs: &[],
                 names: &self.names,
                 deliveries: &self.deliveries,
@@ -6040,6 +6131,7 @@ mod tests {
             sessions: &w.sessions,
             notes: &w.notes,
             bus_notes: &w.bus_notes,
+            peer_notes: &w.peer_notes,
             temp_dirs: &[],
             names: &w.names,
             deliveries: &w.deliveries,
@@ -6082,6 +6174,7 @@ mod tests {
             sessions: &w.sessions,
             notes: &w.notes,
             bus_notes: &w.bus_notes,
+            peer_notes: &w.peer_notes,
             temp_dirs: &[],
             names: &w.names,
             deliveries: &w.deliveries,
@@ -6426,6 +6519,9 @@ mod tests {
             repo: Some("/work/harbard".into()),
             note_ref: note_ref.map(str::to_string),
             kind: String::new(),
+            to_repo: None,
+            to_session: None,
+            names: BTreeMap::new(),
         }
     }
 
@@ -6592,6 +6688,70 @@ mod tests {
             ("Jesse", "jesse")
         );
         assert!(v.agents.iter().all(|a| a.key != "session:gone"));
+    }
+
+    #[test]
+    fn notes_between_sessions_show_in_the_channel_they_were_for() {
+        let mut w = harbard_world();
+        w.sessions[0].callsign = Some("Charles".into());
+        let mut to_repo = bus(
+            "01REPO",
+            "peer-session",
+            NOW - MIN,
+            "FINDING · peer · The index is rebuilt. @dana",
+            None,
+        );
+        to_repo.repo = Some("/work/elsewhere".into());
+        to_repo.to_repo = Some("/work/harbard".into());
+        to_repo
+            .names
+            .insert("peer-session".into(), "Rupert-v".into());
+        let mut to_lead = bus(
+            "01DM",
+            "peer-session",
+            NOW - MIN,
+            "ASK · peer · Can you take the review?",
+            None,
+        );
+        to_lead.to_session = Some(LEAD.into());
+        let mut answer = bus(
+            "01ANS",
+            LEAD,
+            NOW,
+            "FINDING · lead · Taking it.",
+            Some("01DM"),
+        );
+        answer.to_session = Some("peer-session".into());
+        w.peer_notes = vec![to_repo, to_lead, answer];
+        let v = w.view();
+
+        // A note to a repository is in that repository's channel, whoever wrote it.
+        let repo = by_id(&v, "peer:01REPO");
+        assert_eq!(repo.channels, vec!["harbard".to_string()]);
+        assert_eq!(repo.to, None);
+        // An author gone from the window goes by its alias, not its id.
+        assert_eq!(repo.author, "Rupert-v");
+        // A note to one session is in its author's channel and names who it was for.
+        let dm = by_id(&v, "peer:01DM");
+        assert_eq!(dm.channels, vec!["harbard".to_string()]);
+        assert_eq!(dm.to.as_deref(), Some("Charles"));
+        // An answer sits in the thread of the note it answers.
+        assert_eq!(
+            by_id(&v, "peer:01ANS").reply_to.as_deref(),
+            Some("peer:01DM")
+        );
+
+        // The operator follows it; nothing in it is theirs to read or answer.
+        let channel = v.channels.iter().find(|c| c.id == "harbard").unwrap();
+        assert_eq!(channel.unread, 0);
+        assert!(channel.active_ms >= NOW - MIN, "talk is channel activity");
+        assert!(
+            v.cards
+                .iter()
+                .all(|c| !c.message.as_deref().unwrap_or("").starts_with(PEER_PREFIX)),
+            "{:?}",
+            v.cards
+        );
     }
 
     #[test]
@@ -6896,6 +7056,7 @@ mod tests {
             sessions: &w.sessions,
             notes: &w.notes,
             bus_notes: &w.bus_notes,
+            peer_notes: &w.peer_notes,
             temp_dirs: &[],
             names: &w.names,
             deliveries: &w.deliveries,
@@ -7045,6 +7206,7 @@ mod tests {
             sessions: &w.sessions,
             notes: &w.notes,
             bus_notes: &w.bus_notes,
+            peer_notes: &w.peer_notes,
             temp_dirs: &[],
             names: &w.names,
             deliveries: &w.deliveries,
@@ -7083,6 +7245,7 @@ mod tests {
             sessions: &[],
             notes: &w.notes,
             bus_notes: &w.bus_notes,
+            peer_notes: &w.peer_notes,
             temp_dirs: &[],
             names: &w.names,
             deliveries: &w.deliveries,
@@ -7723,6 +7886,34 @@ mod tests {
         // Recent activity keeps it out of More channels.
         w.known_repos = vec![known("/work/old-project", NOW - 60 * MIN)];
         assert!(!channel(&w.view(), "old-project").quiet);
+    }
+
+    #[test]
+    fn a_project_channel_with_nothing_said_and_nobody_working_folds() {
+        let mut w = World::new(Vec::new());
+        // Worked in three days ago, nothing said in it since: folded,
+        // although it is far from the fourteen days of silence.
+        w.known_repos = vec![known("/work/spike", NOW - 3 * 24 * 60 * MIN)];
+        let spike = channel(&w.view(), "spike").clone();
+        assert!(spike.quiet, "nothing to read and nobody there");
+        assert!(!spike.unused, "it was worked in once");
+
+        // Something said in it keeps it in view.
+        let mut said = bus(
+            "01SAID",
+            "peer-session",
+            NOW - MIN,
+            "FINDING · peer · Found it.",
+            None,
+        );
+        said.to_repo = Some("/work/spike".into());
+        w.peer_notes = vec![said];
+        assert!(!channel(&w.view(), "spike").quiet);
+
+        // A repository with no activity at all is not listed.
+        let mut never = World::new(Vec::new());
+        never.known_repos = vec![known("/work/never", 0)];
+        assert!(channel(&never.view(), "never").unused);
     }
 
     #[test]
