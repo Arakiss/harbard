@@ -161,6 +161,15 @@ mod tests {
     }
 
     #[test]
+    fn a_session_working_by_reach_counts_as_working() {
+        // Quiet by its presence, working by the bus's reach: the header
+        // counts it where its card and Everything put it (UI audit F1).
+        let mut e = entry("a", "idle");
+        e.reach = Some("working".into());
+        assert_eq!(counts(&[e]), (1, 0, 0));
+    }
+
+    #[test]
     fn groups_keep_serve_order_and_drop_empty_ones() {
         let all = [
             entry("a", "ended"),

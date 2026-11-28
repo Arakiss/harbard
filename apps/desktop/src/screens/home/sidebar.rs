@@ -859,11 +859,7 @@ impl Render for Sidebar {
             .collect();
         // A built-in room nobody has said anything in folds away (UI audit
         // F8): by its own notice it wakes nobody, so it only adds a name.
-        let silent = |c: &Channel| {
-            crate::derive::rooms::is_built_in(&c.id)
-                && !is_current(&c.id)
-                && !view.messages.iter().any(|m| m.channels.contains(&c.id))
-        };
+        let silent = |c: &Channel| !is_current(&c.id) && crate::derive::rooms::quiet_room(c, &view);
         let (quiet, spoken): (
             Vec<&&std::borrow::Cow<Channel>>,
             Vec<&&std::borrow::Cow<Channel>>,

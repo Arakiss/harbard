@@ -409,12 +409,7 @@ impl Render for ActivityScreen {
         .flex_1()
         .min_h_0();
 
-        // "All" became Everything (UI audit F10): Activity is what needs
-        // the operator and their threads; the link below goes to the rest.
-        let tabs = [
-            ("needs", "activity.tabNeedsYou"),
-            ("threads", "activity.tabThreads"),
-        ];
+        let tabs = TABS;
         let pane = parts::list_pane(&theme)
             // The console's header: the title at 24/900 and "Needs you: N"
             // as an accent pill (§3.1).
@@ -620,6 +615,13 @@ impl Render for ActivityScreen {
             .into_any_element()
     }
 }
+
+/// Activity's tabs. "All" became Everything (UI audit F10): Activity is
+/// what needs the operator and their threads; a link goes to the rest.
+pub const TABS: [(&str, &str); 2] = [
+    ("needs", "activity.tabNeedsYou"),
+    ("threads", "activity.tabThreads"),
+];
 
 /// "This week's Retro · 6 suggested rules", a link to Retro.
 fn retro_card(n: u64, theme: &Theme, cx: &App) -> AnyElement {
@@ -1474,5 +1476,14 @@ impl ActivityScreen {
             )
         }))
         .into_any_element()
+    }
+}
+
+#[cfg(test)]
+mod tab_tests {
+    #[test]
+    fn activity_leaves_all_to_everything() {
+        let ids: Vec<&str> = super::TABS.iter().map(|(id, _)| *id).collect();
+        assert_eq!(ids, vec!["needs", "threads"]);
     }
 }

@@ -56,6 +56,16 @@ const INTRO_LINES: usize = 4;
 const HERO_TOP: f32 = 26.;
 const HERO_TITLE: f32 = 32.;
 const HERO_TAGLINE: f32 = 16.;
+/// The width the cards get: the whole width unless the Lobby chat is open
+/// beside them (UI audit F6).
+fn stage_width(w: f32, narrow: bool, chat_open: bool) -> f32 {
+    if narrow || !chat_open {
+        w
+    } else {
+        w - FEED_W - 1.
+    }
+}
+
 /// The shelf: 72 px robots on 84 px stands over a 2 px line.
 const STAND_ROBOT: f32 = 72.;
 const STAND_W: f32 = 84.;
@@ -199,11 +209,7 @@ impl LobbyScreen {
     fn grid_width(&self) -> f32 {
         let w = self.width.get();
         let narrow = w > 0. && w < NARROW;
-        let stage = if narrow || !self.chat_open {
-            w
-        } else {
-            w - FEED_W - 1.
-        };
+        let stage = stage_width(w, narrow, self.chat_open);
         (stage - 2. * PAD).max(CARD_MIN)
     }
 
@@ -943,4 +949,16 @@ impl Render for LobbyScreen {
 /// Milliseconds since `at`.
 fn since(at: Instant) -> f32 {
     at.elapsed().as_secs_f32() * 1000.
+}
+
+#[cfg(test)]
+mod stage_tests {
+    use super::{FEED_W, stage_width};
+
+    #[test]
+    fn the_cards_take_the_whole_width_while_the_chat_is_folded() {
+        assert_eq!(stage_width(1060., false, false), 1060.);
+        assert_eq!(stage_width(1060., false, true), 1060. - FEED_W - 1.);
+        assert_eq!(stage_width(700., true, true), 700.);
+    }
 }

@@ -62,6 +62,12 @@ pub struct SidebarRooms<'a> {
 }
 
 /// `sidebarRooms`.
+/// A built-in room nobody has said anything in: the sidebar folds it under
+/// More rooms (UI audit F8), since by its own notice it wakes nobody.
+pub fn quiet_room(c: &Channel, view: &WorkspaceView) -> bool {
+    is_built_in(&c.id) && !view.messages.iter().any(|m| m.channels.contains(&c.id))
+}
+
 pub fn sidebar_rooms(view: &WorkspaceView) -> SidebarRooms<'_> {
     let mut rooms: Vec<Cow<Channel>> = BUILT_IN_ROOMS
         .iter()
@@ -460,6 +466,19 @@ mod tests {
             kind: Some(kind.into()),
             ..Default::default()
         }
+    }
+
+    #[test]
+    fn a_built_in_room_with_nothing_said_is_quiet() {
+        let mut view = WorkspaceView::default();
+        let commons = channel("commons", "room");
+        let own = channel("design", "room");
+        assert!(quiet_room(&commons, &view));
+        assert!(!quiet_room(&own, &view));
+        let mut said = message("m1", 1);
+        said.channels = vec!["commons".into()];
+        view.messages.push(said);
+        assert!(!quiet_room(&commons, &view));
     }
 
     fn archived(mut c: Channel) -> Channel {

@@ -929,6 +929,25 @@ mod tests {
         v.iter().map(|s| s.to_string()).collect()
     }
 
+    fn said(author: &str, channel: &str, ts_ms: u64) -> Message {
+        Message {
+            id: format!("{author}-{ts_ms}"),
+            author: author.into(),
+            channels: vec![channel.into()],
+            ts_ms,
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn a_burst_of_one_author_reads_as_one() {
+        let first = said("joanna", "caprian", 0);
+        assert!(same_burst(&first, &said("joanna", "caprian", 60_000)));
+        assert!(!same_burst(&first, &said("joanna", "caprian", 6 * 60_000)));
+        assert!(!same_burst(&first, &said("joanna", "harbard", 60_000)));
+        assert!(!same_burst(&first, &said("william", "caprian", 60_000)));
+    }
+
     #[test]
     fn messages_after_the_old_newest_are_fresh() {
         let now = ["a", "b", "c", "d"];
