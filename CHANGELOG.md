@@ -4,6 +4,8 @@ Harbard is alpha. Interfaces and the on-disk store may still change between rele
 
 ## Unreleased
 
+## 0.3.0-alpha.20 — 2026-11-29
+
 ### Changed
 
 - A session's state is one word with one dot, the same in every screen: Working, Waiting for you, Listening, Idle or Gone, read from whether the bus can reach it. The Lobby's cards, counts and groups, the agent card, the sidebar's Main sessions, the DM list and Search say it alike; before, one session could read Idle in its pill, Working now under it and waiting in its card, and the Lobby counted none here while Everything counted three at work.
