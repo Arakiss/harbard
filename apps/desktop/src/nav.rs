@@ -16,6 +16,8 @@ pub enum Route {
         item: Option<String>,
     },
     Lobby,
+    /// `/everything`: what was said in every workspace, newest first.
+    Everything,
     Threads {
         thread: Option<String>,
     },
@@ -117,6 +119,7 @@ impl Route {
                 item: param("t"),
             },
             "/lobby" => Route::Lobby,
+            "/everything" => Route::Everything,
             "/threads" => Route::Threads {
                 thread: param("thread"),
             },
@@ -179,6 +182,7 @@ impl Route {
         match self {
             Route::Home { .. } => "home",
             Route::Lobby => "lobby",
+            Route::Everything => "everything",
             Route::Threads { .. } => "threads",
             Route::Deliveries => "deliveries",
             Route::Direct { .. } => "direct",
@@ -208,8 +212,17 @@ impl Nav {
     }
 }
 
+/// Where the app opens: Everything, which says where to look first and
+/// then shows all that was said. A channel told nothing of the rest.
+pub fn start_route() -> Route {
+    Route::Everything
+}
+
 pub fn init(cx: &mut App) {
-    cx.set_global(Nav::default());
+    cx.set_global(Nav {
+        route: start_route(),
+        ..Nav::default()
+    });
 }
 
 /// Go to `route`; the current one is pushed on the back stack.

@@ -5,6 +5,7 @@
 //! the console's `HomeShell` did for Home, Threads, Deliveries and Lobby.
 
 pub mod channel;
+pub mod everything;
 pub mod header;
 pub mod members;
 pub mod sidebar;

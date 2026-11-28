@@ -50,6 +50,7 @@
   "listJoin": "{head} y {last}",
   "leadSessionNamed": "la sesión principal {id}",
   "leadRole": "coordinador",
+  "toSession": "para {name}",
   "leadAuthor": "Claude · coordinador",
   "reasonBlocked": "Bloqueo",
   "reasonBlockedIn": "Bloqueo en #{channel}",

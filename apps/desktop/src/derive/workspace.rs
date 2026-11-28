@@ -455,7 +455,12 @@ pub struct SidebarChannels<'a> {
 /// archived; quiet ones apart.
 pub fn sidebar_channels(view: &WorkspaceView) -> SidebarChannels<'_> {
     let mut out = SidebarChannels::default();
-    for c in view.channels.iter().filter(|c| !c.is_room() && !c.archived) {
+    // A channel nobody ever worked in is not listed (Search still finds it).
+    for c in view
+        .channels
+        .iter()
+        .filter(|c| !c.is_room() && !c.archived && !c.unused)
+    {
         if c.quiet {
             out.more.push(c);
         } else {

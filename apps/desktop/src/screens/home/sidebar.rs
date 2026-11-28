@@ -189,6 +189,7 @@ impl Sidebar {
 /// The row marked current (`aria-current="page"`).
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum Current {
+    Everything,
     Lobby,
     Threads,
     Deliveries,
@@ -200,6 +201,7 @@ enum Current {
 fn current_of(route: &Route, view: &WorkspaceView) -> Current {
     match route {
         Route::Lobby => Current::Lobby,
+        Route::Everything => Current::Everything,
         Route::Threads { .. } => Current::Threads,
         Route::Deliveries => Current::Deliveries,
         Route::Home {
@@ -663,7 +665,22 @@ impl Render for Sidebar {
 
         let mut list: Vec<AnyElement> = Vec::new();
 
-        // Lobby, Threads, Deliveries.
+        // Everything, Lobby, Threads, Deliveries.
+        // Everything: what every session said in every workspace, the one
+        // place to follow all of it.
+        list.push(
+            nav_row(
+                "everything",
+                "messages-square",
+                t(cx, "home.everything"),
+                None,
+                current == Current::Everything,
+                Route::Everything,
+                ink,
+            )
+            .tooltip(tip(t(cx, "home.everythingHint")))
+            .into_any_element(),
+        );
         // Lobby: who is here, and the lobby room's unread posts, since this
         // row is the room's only door.
         let here = ws::lobby_here_count(&view);

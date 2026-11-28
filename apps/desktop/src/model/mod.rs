@@ -127,6 +127,8 @@ pub struct Channel {
     pub reach: Option<String>,
     pub active_ms: Option<u64>,
     pub quiet: bool,
+    /// Never had any activity: not listed until someone works there.
+    pub unused: bool,
     pub unread: u64,
     pub recent: Vec<String>,
     /// project, room
@@ -270,6 +272,8 @@ pub struct Message {
     pub attachments: Vec<Attachment>,
     pub delivery: Option<NoteDelivery>,
     pub mentions: Vec<String>,
+    /// A note from one session to another: who it was for.
+    pub to: Option<String>,
 }
 
 #[derive(Debug, Clone, Default, Deserialize, PartialEq)]
@@ -406,6 +410,11 @@ pub struct LobbyEntry {
 #[derive(Debug, Clone, Default, Deserialize, PartialEq)]
 #[serde(default)]
 pub struct WorkspaceView {
+    /// The whole hub's read (`ws=all`): the workspace each project channel
+    /// lives in, by channel id.
+    pub channel_workspaces: std::collections::BTreeMap<String, String>,
+    /// The whole hub's read: each workspace's name, by id.
+    pub workspace_names: std::collections::BTreeMap<String, String>,
     pub v: u64,
     pub now_ms: u64,
     pub operator: String,

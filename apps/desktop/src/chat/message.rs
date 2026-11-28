@@ -377,6 +377,15 @@ impl RenderOnce for MessageRow {
                 .items_center()
                 .gap(px(space::MD))
                 .child(name_el)
+                // A note between sessions names the one it was for.
+                .when_some(msg.to.as_deref(), |d, to| {
+                    d.child(ui::text(
+                        tv(cx, "workspace.toSession", &[("name", to)]),
+                        size::META,
+                        weight::REGULAR,
+                        meta_ink,
+                    ))
+                })
                 .when(msg.from == "lead", |d| {
                     d.child(pill::state_chip(t(cx, "workspace.leadRole"), "lead", theme))
                 })

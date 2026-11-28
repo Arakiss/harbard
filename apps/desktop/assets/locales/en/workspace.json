@@ -50,6 +50,7 @@
   "listJoin": "{head} and {last}",
   "leadSessionNamed": "main session {id}",
   "leadRole": "lead",
+  "toSession": "to {name}",
   "leadAuthor": "Claude · lead",
   "reasonBlocked": "Blocked",
   "reasonBlockedIn": "Blocked in #{channel}",

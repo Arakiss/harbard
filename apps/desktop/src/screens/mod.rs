@@ -57,9 +57,12 @@ impl ScreenHost {
                 cx.new(|cx| home::HomeShell::new(screen, window, cx)).into()
             }
             // Lobby and Deliveries sit beside Home's sidebar too (`HomeShell`).
-            Route::Lobby | Route::Deliveries => {
+            Route::Lobby | Route::Deliveries | Route::Everything => {
                 let screen: AnyView = match route {
                     Route::Lobby => cx.new(|cx| lobby::LobbyScreen::new(window, cx)).into(),
+                    Route::Everything => cx
+                        .new(|cx| home::everything::EverythingScreen::new(window, cx))
+                        .into(),
                     _ => cx
                         .new(|cx| deliveries::DeliveriesScreen::new(window, cx))
                         .into(),
