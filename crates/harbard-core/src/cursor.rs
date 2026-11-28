@@ -123,6 +123,9 @@ pub struct OwedState {
     /// Note id → number of stops it has held. Capped by the caller.
     #[serde(default)]
     pub blocks: std::collections::BTreeMap<String, u32>,
+    /// A stop was already held once to ask what the session works on.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub intent_held: bool,
 }
 
 /// Encode a session id into a safe, **injective** cursor filename segment.

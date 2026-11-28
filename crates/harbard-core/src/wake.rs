@@ -53,6 +53,18 @@ pub enum Cause {
         outcome: DependencyOutcome,
         evidence: String,
     },
+    /// The one session that can resolve a dependency the reader opened said
+    /// bye with it still pending: nobody is left to resolve it.
+    PeerEnded {
+        dependency: String,
+        condition: String,
+    },
+    /// The watcher reached the end of its life while the reader still waits
+    /// on this dependency; after it nothing would wake the reader.
+    StillWaiting {
+        dependency: String,
+        condition: String,
+    },
 }
 
 /// One event that woke the reader, and why.
@@ -73,6 +85,9 @@ pub struct Ledger {
     mine: HashSet<String>,
     answered: HashSet<String>,
     attention: AttentionIndex,
+    /// Dependencies this reader opened and nobody has settled yet, by id,
+    /// with the event that opened them. A responder's bye wakes the reader.
+    waiting: HashMap<String, Event>,
 }
 
 /// Shared file-order eligibility fold. Fleet builds this once for every reader;
@@ -188,6 +203,21 @@ impl Ledger {
     /// its entire thread's previous latest note, including quiet FYI updates.
     pub fn observe(&mut self, event: &Event) {
         self.attention.observe(event);
+        if event.event == EventKind::Dependency
+            && let Ok(action) = serde_json::from_str::<DependencyAction>(&event.text)
+        {
+            match action {
+                DependencyAction::Declare { .. } if event.session == self.session => {
+                    self.waiting.insert(event.id.clone(), event.clone());
+                }
+                DependencyAction::Resolve { id, .. }
+                | DependencyAction::Cancel { id, .. }
+                | DependencyAction::Consume { id } => {
+                    self.waiting.remove(&id);
+                }
+                DependencyAction::Declare { .. } => {}
+            }
+        }
         if event.session != self.session {
             return;
         }
@@ -216,7 +246,39 @@ impl Ledger {
     /// in file order and is current enough to demand attention. Routing stays
     /// in cause/calls_for; unknown joins and unobserved events fail closed.
     pub fn actionable(&self, event: &Event, now_ms: u64) -> bool {
+        if event.event == EventKind::Bye {
+            return self.stranded_by(&event.session).is_some();
+        }
         self.attention.actionable(&self.session, event, now_ms)
+    }
+
+    /// A pending dependency of the reader's that only `session` can resolve.
+    fn stranded_by(&self, session: &str) -> Option<(&String, String)> {
+        self.waiting.iter().find_map(|(id, opened)| {
+            let (responder, condition) = declared(opened)?;
+            (responder == session).then_some((id, condition))
+        })
+    }
+
+    /// One wake per dependency the reader still waits on, for a watcher at
+    /// the end of its life: past it nothing would wake the reader.
+    pub fn still_waiting(&self) -> Vec<Wake> {
+        let mut out: Vec<Wake> = self
+            .waiting
+            .iter()
+            .filter_map(|(id, opened)| {
+                let (_, condition) = declared(opened)?;
+                Some(Wake {
+                    event: opened.clone(),
+                    cause: Cause::StillWaiting {
+                        dependency: id.clone(),
+                        condition,
+                    },
+                })
+            })
+            .collect();
+        out.sort_by(|a, b| a.event.id.cmp(&b.event.id));
+        out
     }
 
     /// Compare observed note/dependency positions in append order. ULID random
@@ -261,6 +323,13 @@ impl Ledger {
                     });
                 }
                 calls_for(event, reader).then_some(Cause::Addressed)
+            }
+            EventKind::Bye => {
+                self.stranded_by(&event.session)
+                    .map(|(id, condition)| Cause::PeerEnded {
+                        dependency: id.clone(),
+                        condition,
+                    })
             }
             EventKind::Dependency => {
                 let to = event.to.as_ref()?;
@@ -396,6 +465,18 @@ fn id_order(a: &str, b: &str) -> std::cmp::Ordering {
         .cmp(b.bytes().map(|byte| byte.to_ascii_uppercase()))
 }
 
+/// Responder and condition of a dependency's opening event.
+fn declared(opened: &Event) -> Option<(String, String)> {
+    match serde_json::from_str::<DependencyAction>(&opened.text).ok()? {
+        DependencyAction::Declare {
+            responder,
+            condition,
+            ..
+        } => Some((responder, condition)),
+        _ => None,
+    }
+}
+
 /// The message a wake delivers.
 pub fn render(wakes: &[Wake], aliases: &Aliases, now_ms: u64) -> String {
     let count = wakes.len();
@@ -427,6 +508,33 @@ pub fn render(wakes: &[Wake], aliases: &Aliases, now_ms: u64) -> String {
                 out.push_str(&format!(
                     "   Check the evidence yourself, then: harbard dependency consume {dependency}\n"
                 ));
+            }
+            Cause::PeerEnded {
+                dependency,
+                condition,
+            } => {
+                out.push_str(&format!(
+                    "{}. {} ended · {ago}, and dependency {dependency} that you opened on it is still pending, so nobody is left to resolve it:\n",
+                    n + 1,
+                    speaker(event, aliases),
+                ));
+                out.push_str(&quote(condition));
+                out.push_str(&format!(
+                    "   Check the condition yourself, or ask someone else; when you stop waiting: harbard dependency cancel {dependency} --reason \"…\"\n"
+                ));
+            }
+            Cause::StillWaiting {
+                dependency,
+                condition,
+            } => {
+                out.push_str(&format!(
+                    "{}. Your watcher has run its full day and stops now, and you still wait on dependency {dependency}, opened {ago}:\n",
+                    n + 1,
+                ));
+                out.push_str(&quote(condition));
+                out.push_str(
+                    "   Check it yourself or ask its peer; ending this turn arms a new watcher for another day.\n",
+                );
             }
             Cause::Reply { parent } => {
                 out.push_str(&format!(

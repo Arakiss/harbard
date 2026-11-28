@@ -59,6 +59,7 @@ pub fn fleet(view: &harbard_core::fleet::FleetView) -> String {
 pub fn ls(
     sessions: &[SessionView],
     aliases: &harbard_core::alias::Aliases,
+    reach: &std::collections::HashMap<String, crate::lobby::Reach>,
     now_ms: u64,
     as_json: bool,
 ) -> String {
@@ -74,6 +75,10 @@ pub fn ls(
                 if let Some(obj) = row.as_object_mut() {
                     let (name, _) = harbard_core::fleet::display_name(aliases, &s.session);
                     obj.insert("display_name".to_string(), json!(name));
+                    // Additive, like `display_name`: whether a warning wakes it.
+                    if let Some(r) = reach.get(&s.session) {
+                        obj.insert("reach".to_string(), json!(r.key()));
+                    }
                 }
                 row
             })
@@ -102,8 +107,13 @@ pub fn ls(
             .map(|i| format!(" \"{i}\""))
             .unwrap_or_default();
         let age = clock::relative(now_ms, s.last_signal_ms);
+        let reach = reach
+            .get(&s.session)
+            .filter(|r| !matches!(r, crate::lobby::Reach::Stale | crate::lobby::Reach::Ended))
+            .map(|r| format!(" · {}", r.key()))
+            .unwrap_or_default();
         out.push_str(&format!(
-            "{}{:<6} {:<11} {} {}{}{}  · {}\n",
+            "{}{:<6} {:<11} {} {}{}{}  · {}{}\n",
             indent,
             s.activity_label(),
             s.harness,
@@ -111,7 +121,8 @@ pub fn ls(
             where_,
             branch,
             intent,
-            age
+            age,
+            reach
         ));
     }
     out.trim_end().to_string()

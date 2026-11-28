@@ -6,7 +6,16 @@ Harbard is alpha. Interfaces and the on-disk store may still change between rele
 
 ### Added
 
+- A lobby on the way in. At session start a session reads who else works in its checkout, what each one said it is doing and how long ago, whether a warning would wake it, whom it waits on and how many subagents it runs, plus how many sessions work elsewhere. A session alone on the bus hears nothing extra.
+- A session says what it works on before its first stop. The first stop of a main session that never ran `harbard intent` is held once to ask for that line; subagents, one-shot `claude -p` turns and sessions that already said it are never held. The first intent reaches the other live sessions of the same checkout once, as a quiet note.
+- `harbard ping <session|prefix|callsign>` tells, before you write, where one session stands: what it works on, when it was last heard from, whether it is working, waiting with a watcher a warning wakes, or waiting with nothing that can wake it, what it waits on and who waits on it. It reads only. `ls` shows the same state per row (`working`, `wakeable`, `asleep`), and `ls --json` adds `reach`.
+- A warning, ask or handoff sent to a live session that nothing can wake now says so while the author can still write to the operator instead.
+- A watcher wakes the session when the one peer that could resolve a dependency it opened ends with it pending, and, at the end of its 24 hours, wakes it once if it still waits on a dependency instead of stopping in silence.
 - Antigravity (`agy`) joins Claude Code, Codex and Cursor on the bus as the harness `antigravity`. `harbard setup` and `harbard install antigravity` wire its hooks under their own name in `~/.gemini/config/hooks.json` and leave every other named hook alone; its sessions appear under their conversation id, hear the bus at session start, at each prompt and between the steps of a long turn, are held at Stop while they owe an answer, and `harbard doctor` checks the wiring. A hand-run verb in an Antigravity agent shell is attributed to its conversation.
+
+### Changed
+
+- Antigravity subagents appear under the conversation that spawned them, with the agent name Antigravity gave them, read from Antigravity's own conversation index; `ls` lists every subagent under its parent. Two open conversations with fifteen helpers no longer read as seventeen independent sessions.
 
 ## 0.3.0-alpha.16 — 2026-11-11
 

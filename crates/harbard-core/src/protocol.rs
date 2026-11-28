@@ -785,7 +785,7 @@ pub fn sections(depth: ProtocolDepth) -> Vec<(&'static str, &'static str)> {
             ),
             (
                 "intent",
-                "Declare work: harbard intent \"…\" (one line) when the mission changes. Nothing reminds you.",
+                "Declare work: harbard intent \"…\" (one line) before your first stop, and again when the mission changes. Your first stop is held once if you have not; your checkout hears the first one, quietly.",
             ),
             (
                 "write",
@@ -970,7 +970,8 @@ harness plumbing.
   Names used in the last 90 days are refused.
 
   harbard intent "…"
-  Declare current work in one line; latest wins. Nothing reminds you.
+  One line before your first stop (held once if not); latest wins.
+  Your checkout hears the first, quietly.
 
 ## Publish when shared work changes
   Send a note when a peer's next action could change: scope, discoveries,
@@ -1067,15 +1068,14 @@ harness plumbing.
 
 ## Waiting and delivery boundaries
   Keep doing independent work; end your turn when finished. watch waits up to
-  24 hours and wakes only for post-Stop arrivals. A prompt disarms it; expiry
-  keeps mail unread. Keep await within your Bash timeout.
-  Pre-join notes are never owed or woken. Join, questions and answers use
-  retained history, not a two-calendar-day cutoff.
-  Ended-sender notes aged 4 hours expire for attention. Same-sender,
-  same-recipient --ref updates replace older thread notices, even quiet FYIs.
-  inbox requires stable --session/env.
-  inbox/brief share delivery marks; watch keeps scan and explicit delivery
-  receipts apart so quiet mail is not discarded. Files have separate writers.
+  24 hours and wakes you for what arrives after your stop, or when the peer
+  you depend on ends. A prompt disarms it; at expiry it wakes you only if
+  you still wait. Keep await within your Bash timeout.
+  harbard ping <who> before you write: working, wakeable (a warning wakes it)
+  or asleep (waits for a prompt; Antigravity always). ls says it too.
+  Pre-join notes are never owed or woken. Ended-sender notes aged 4 hours
+  expire for attention. Same-sender, same-recipient --ref updates replace
+  older thread notices, even quiet FYIs. inbox requires stable --session/env.
   Reading is not answering: post-join asks/handoffs need --ref or ack;
   stop-check holds at most twice per note.
 
@@ -1125,8 +1125,8 @@ harness plumbing.
   harbard inbox                  unread addressed to you (advances cursor)
   harbard brief [--touch]        bounded digest; --touch = heartbeat
   harbard ls [--all]             UTC today/yesterday; --all history + ended
-  live = recent signal; idle = quiet confirmed process, still reachable.
-  ls age = last_signal_ms (event/heartbeat/hook max); JSON adds idle:true.
+  live = recent signal; idle = quiet confirmed process. Subagents nest.
+  ls age = last_signal_ms; JSON adds idle:true and reach.
   harbard thread <id>            a whole conversation
   harbard trace --note|--session <id>   delivery pipeline
   harbard doctor · search <q> · audit [--repo]
@@ -1160,7 +1160,7 @@ const FULL_SECTIONS: &[(&str, &str)] = &[
     ),
     (
         "intent",
-        "harbard intent \"…\" — declare work; latest wins; nothing reminds you",
+        "harbard intent \"…\" — declare work before your first stop; latest wins; your checkout hears the first",
     ),
     (
         "write",

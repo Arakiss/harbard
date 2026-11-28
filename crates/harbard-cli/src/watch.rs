@@ -244,7 +244,16 @@ fn wait(
             }
         }
         if started.elapsed() >= opts.lifetime {
-            return None;
+            // Past this point nothing wakes the session. If it still waits on
+            // a dependency, say so once instead of going deaf in silence.
+            let wakes = ledger.still_waiting();
+            if wakes.is_empty() {
+                return None;
+            }
+            return Some(Settled {
+                wakes,
+                mark: last_scanned,
+            });
         }
         if cursor::read_watch_owner(store, session).as_deref() != Some(guard.token.as_str()) {
             return None;
@@ -536,6 +545,24 @@ pub(crate) fn cmd_stop_check(store: &Store, common: &Common) -> i32 {
             .take(wake::MAX_OWED_SHOWN)
             .collect();
     if due.is_empty() {
+        // Nothing owed: the one other thing a stop is held for, once per
+        // session, is the line that says what it works on.
+        if let Some(reason) = crate::lobby::intent_hold(&read.events, &ctx, state.intent_held) {
+            state.intent_held = true;
+            let _ = cursor::write_owed_state(store, &ctx.session, &state);
+            crate::oplog(
+                store,
+                &OpEvent::injected(
+                    now,
+                    "stop",
+                    vec!["intent".to_string()],
+                    "block",
+                    &ctx.session,
+                    &ctx.harness,
+                ),
+            );
+            crate::print_stdout(&stop_decision(&ctx.harness, &reason));
+        }
         return 0;
     }
     for note in &due {

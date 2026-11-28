@@ -161,9 +161,14 @@ fn ls_and_brief_distinguish_a_quiet_running_process_from_recent_activity() {
         )
         .unwrap()
     };
-    // Other sessions being alive asks nothing of the reader.
+    // Other sessions being alive asks nothing of the reader: on the way in it
+    // reads who they are, in the lobby, and no digest.
     let silent = observe();
-    assert!(silent.is_empty(), "{silent}");
+    assert!(
+        silent.starts_with("harbard · lobby · nobody else in this checkout, 2 elsewhere"),
+        "{silent}"
+    );
+    assert!(!silent.contains("live ·"), "{silent}");
     // A note does, and the digest that carries it counts live and idle apart.
     home.run(&[
         "note",
