@@ -11,9 +11,7 @@ use super::lobby_motion::{self as motion, Hover, Pose};
 use super::rooms::RoomFeed;
 use super::secondary::{self as kit, search_frame, sync_list, width_probe};
 use crate::chat::{ComposeTarget, Composer, ComposerState};
-use crate::derive::lobby::{
-    Group, LOBBY, counts, filter, groups, harness_name, lineup, lobby_channel,
-};
+use crate::derive::lobby::{Group, LOBBY, counts, filter, groups, harness_name, lobby_channel};
 use crate::derive::rooms::room_composer_notice;
 use crate::desk::Desk;
 use crate::i18n::{t, tv};
@@ -97,6 +95,9 @@ pub struct LobbyScreen {
     /// Columns the rows were cut for, and whether the feed is stacked.
     cols: usize,
     narrow: bool,
+    /// The Lobby chat is open beside (or under) the cards. Closed by default:
+    /// a post there wakes nobody (UI audit F6).
+    chat_open: bool,
     view: Option<Arc<WorkspaceView>>,
     lit: Option<String>,
     find_focused: bool,
@@ -163,6 +164,7 @@ impl LobbyScreen {
             rows: Vec::new(),
             cols: 1,
             narrow: false,
+            chat_open: false,
             view: None,
             lit: None,
             find_focused: false,
@@ -197,7 +199,11 @@ impl LobbyScreen {
     fn grid_width(&self) -> f32 {
         let w = self.width.get();
         let narrow = w > 0. && w < NARROW;
-        let stage = if narrow { w } else { w - FEED_W - 1. };
+        let stage = if narrow || !self.chat_open {
+            w
+        } else {
+            w - FEED_W - 1.
+        };
         (stage - 2. * PAD).max(CARD_MIN)
     }
 
@@ -278,7 +284,7 @@ impl LobbyScreen {
             }
         }
         rows.push(Row::Bottom);
-        if self.narrow {
+        if self.narrow && self.chat_open {
             rows.push(Row::Feed);
         }
         rows
@@ -504,12 +510,61 @@ impl LobbyScreen {
         }
     }
 
+    /// "Lobby chat" at the hero's top right: opens or closes the room's
+    /// feed beside the cards, with its unread count while closed.
+    fn chat_button(&self, theme: &Theme, cx: &mut Context<Self>) -> AnyElement {
+        let unread = self
+            .view
+            .as_ref()
+            .and_then(|v| v.channel(LOBBY).map(|c| c.unread))
+            .unwrap_or(0);
+        let open = self.chat_open;
+        let hover = theme.c("hover");
+        div()
+            .absolute()
+            .top(px(HERO_TOP))
+            .right(px(PAD))
+            .child(
+                div()
+                    .id("hb-lobby-chat")
+                    .flex()
+                    .items_center()
+                    .gap(px(space::SM))
+                    .h(px(32.))
+                    .px(px(space::MD))
+                    .rounded(px(8.))
+                    .border_1()
+                    .border_color(theme.c(if open { "accent" } else { "line-strong" }))
+                    .cursor_pointer()
+                    .hover(move |s| s.bg(hover))
+                    .child(ui::icon("message-circle", 16., theme.c("ink-2")))
+                    .child(ui::text(
+                        t(cx, "rooms.lobbyFeedTitle"),
+                        size::SMALL,
+                        weight::STRONG,
+                        theme.c("ink"),
+                    ))
+                    .when(!open && unread > 0, |d| {
+                        d.child(ui::count_badge(
+                            unread,
+                            theme.c("accent"),
+                            theme.c("accent-ink"),
+                        ))
+                    })
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        this.chat_open = !this.chat_open;
+                        this.refresh(cx);
+                        cx.notify();
+                    })),
+            )
+            .into_any_element()
+    }
+
     /// The hero (`.hb-lobby-hero`): a band shading from `tint` to the
     /// surface, the title, the tagline, the counts and the shelf of robots
     /// of the moment, with the season's sleigh crossing its top.
     fn hero(&self, view: &WorkspaceView, theme: &Theme, cx: &mut Context<Self>) -> AnyElement {
         let (here, around, gone) = counts(&view.lobby);
-        let (shown, more) = lineup(&view.lobby);
         let count = |key: &str, n: usize, ink: &str| {
             ui::text(
                 tv(cx, key, &[("count", &n.to_string())]),
@@ -532,76 +587,6 @@ impl LobbyScreen {
             ))
             .child(count("rooms.lobbyCountAround", around, "ink-3"))
             .child(count("rooms.lobbyCountGone", gone, "ink-3"));
-        let reduce = robot::clock::reduced(cx);
-        let shelf = (!shown.is_empty()).then(|| {
-            let mut ul = div()
-                .mt(px(18.))
-                .pb(px(space::HAIR))
-                .flex()
-                .flex_wrap()
-                .items_end()
-                .gap_x(px(space::SM))
-                .gap_y(px(space::XS))
-                .border_b_2()
-                .border_color(theme.c("line-strong"));
-            for (i, e) in shown.into_iter().enumerate() {
-                let key = e.key.clone();
-                let id = format!("stand:{}", e.key);
-                let arrive = self.arrival_of(&e.key, i, motion::STAND_STEP_MS, reduce);
-                let up = self.lift_of(&id, true, reduce) * motion::STAND_LIFT;
-                let agent = view.agent(&e.key);
-                ul = ul.child(
-                    div()
-                        .relative()
-                        .top(px(arrive.dy - up))
-                        .opacity(arrive.opacity)
-                        .child(
-                            kit::control_focus(div().id(SharedString::from(id.clone())), theme)
-                                .w(px(STAND_W))
-                                .pt(px(space::XS))
-                                .px(px(space::HAIR))
-                                .pb(px(space::SM))
-                                .flex()
-                                .flex_col()
-                                .items_center()
-                                .gap(px(space::HAIR))
-                                .rounded_t(px(10.))
-                                .cursor_pointer()
-                                .tooltip(kit::tip(e.name.clone().into()))
-                                .on_hover(cx.listener(move |this, on: &bool, _, cx| {
-                                    this.hovered(id.clone(), *on, cx)
-                                }))
-                                .on_click(
-                                    cx.listener(move |this, _, _, cx| this.point(key.clone(), cx)),
-                                )
-                                .child(portrait(e, agent, STAND_ROBOT))
-                                .child(
-                                    ui::text(
-                                        e.name.clone(),
-                                        size::META,
-                                        weight::STRONG,
-                                        theme.c("ink-2"),
-                                    )
-                                    .max_w_full()
-                                    .truncate(),
-                                ),
-                        ),
-                );
-            }
-            if more > 0 {
-                ul = ul.child(
-                    ui::text(
-                        tv(cx, "rooms.lobbyLineupMore", &[("count", &more.to_string())]),
-                        size::UI,
-                        weight::HEAVY,
-                        theme.c("ink-3"),
-                    )
-                    .self_center()
-                    .px(px(10.)),
-                );
-            }
-            ul
-        });
         div()
             .relative()
             .pt(px(HERO_TOP))
@@ -631,7 +616,7 @@ impl LobbyScreen {
                     .child(t(cx, "rooms.lobbyTagline")),
             )
             .child(counts)
-            .children(shelf)
+            .child(self.chat_button(theme, cx))
             .into_any_element()
     }
 
@@ -935,7 +920,7 @@ impl Render for LobbyScreen {
             .min_h_0()
             .size_full()
             .child(stage);
-        if !self.narrow && self.view.is_some() {
+        if !self.narrow && self.chat_open && self.view.is_some() {
             body = body.child(
                 div()
                     .w(px(FEED_W))
