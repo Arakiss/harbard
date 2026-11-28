@@ -808,7 +808,7 @@ fn accept_loop(
     Ok(())
 }
 
-fn log_serve(event: &str, fields: Value) {
+pub(crate) fn log_serve(event: &str, fields: Value) {
     eprintln!(
         "{}",
         json!({

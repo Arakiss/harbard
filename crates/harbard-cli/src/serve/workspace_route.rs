@@ -1522,6 +1522,10 @@ pub fn workspace_bodies(
     Ok((full.unwrap_or_default(), activity.unwrap_or_default()))
 }
 
+/// A workspace answer whose two phases together take this long is logged
+/// with the time of each.
+const SLOW_PHASES_MS: u128 = 2_000;
+
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Want {
     Full,
@@ -1552,8 +1556,24 @@ fn bodies(
         Some(id) => placement.gate_of(id),
         None => Gate::Open,
     };
+    let started = std::time::Instant::now();
     let team = team_route::project(now, team_route::window_of(hours));
+    let team_ms = started.elapsed().as_millis();
     let mut v = view_in(store, events, stale_secs, &team, now, &gate);
+    let view_ms = started.elapsed().as_millis() - team_ms;
+    // A first answer once took 93 s on the live store and never again on a
+    // copy (HRB-6). When one is slow, say which phase took the time.
+    if team_ms + view_ms >= SLOW_PHASES_MS {
+        super::log_serve(
+            "slow_workspace",
+            serde_json::json!({
+                "team_ms": team_ms,
+                "view_ms": view_ms,
+                "events": events.len(),
+                "team_leads": team.leads.len(),
+            }),
+        );
+    }
     let current_id = if whole {
         ALL_WORKSPACES.to_string()
     } else {
