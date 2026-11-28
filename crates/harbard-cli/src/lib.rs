@@ -177,6 +177,7 @@ fn run() -> i32 {
         Cmd::Channel { action } => rooms::cmd_channel(&store, common, action, now),
         Cmd::Intent { text } => cmd_intent(&store, common, text, now),
         Cmd::Ping { target } => cmd_ping(&store, common, target, now),
+        Cmd::Lobby => cmd_lobby(&store, common, now),
         Cmd::Note {
             kind,
             text,
@@ -3142,6 +3143,20 @@ fn cmd_export_learning(store: &Store, common: &Common, since: &str, now: u64) ->
             let line = serde_json::to_string(ev).unwrap_or_default();
             println!("{line}");
         }
+    }
+    0
+}
+
+/// `lobby`: the arrival block on demand ([`lobby::on_demand`]).
+fn cmd_lobby(store: &Store, common: &Common, now: u64) -> i32 {
+    let ctx = Context::resolve(common);
+    let read = store.read(Window::Recent);
+    let views = query::sessions(store, &read.events, now, stale_secs(common));
+    if common.json {
+        let rows = lobby::on_demand_json(store, &read.events, &views, &ctx);
+        print_stdout(&serde_json::to_string_pretty(&rows).unwrap_or_default());
+    } else {
+        print_stdout(&lobby::on_demand(store, &read.events, &views, &ctx, now));
     }
     0
 }

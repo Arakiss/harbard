@@ -290,3 +290,33 @@ fn ping_names_what_a_session_waits_on() {
     let text = lab.stdout("asker", &["ping", "waiter"]);
     assert!(text.contains("waits on "), "{text}");
 }
+
+/// The room on demand: the block a session reads at its start, at any time,
+/// and the same facts as data.
+#[test]
+fn harbard_lobby_lists_who_else_is_in_the_checkout() {
+    let lab = Lab::new();
+    lab.run("me", &["hello", "--intent", "Looking around"]);
+    let alone = lab.stdout("me", &["lobby"]);
+    assert!(alone.contains("no other session is on the bus"), "{alone}");
+
+    lab.run(
+        "peer",
+        &["hello", "--intent", "Reviewing the billing tests"],
+    );
+    let text = lab.stdout("me", &["lobby"]);
+    assert!(
+        text.starts_with("harbard · lobby · 1 more in this checkout"),
+        "{text}"
+    );
+    assert!(text.contains("\"Reviewing the billing tests\""), "{text}");
+    assert!(!text.contains("harbard intent"), "it said its work: {text}");
+
+    let rows: serde_json::Value =
+        serde_json::from_str(&lab.stdout("me", &["lobby", "--json"])).unwrap();
+    assert_eq!(rows.as_array().unwrap().len(), 1, "{rows}");
+    assert_eq!(rows[0]["session"], "peer");
+    assert_eq!(rows[0]["here"], true);
+    assert_eq!(rows[0]["intent"], "Reviewing the billing tests");
+    assert_eq!(rows[0]["reach"], "working");
+}

@@ -246,6 +246,67 @@ pub fn arrival(
     if ctx.role != Role::Main || ctx.parent.is_some() {
         return None;
     }
+    room(store, events, views, ctx, now)
+}
+
+/// `harbard lobby`: the same block, asked for. It answers alone on the bus
+/// too, and for a subagent, which reads the room its lead is in.
+pub fn on_demand(
+    store: &Store,
+    events: &[Event],
+    views: &[SessionView],
+    ctx: &Context,
+    now: u64,
+) -> String {
+    room(store, events, views, ctx, now)
+        .unwrap_or_else(|| "harbard · lobby · no other session is on the bus".to_string())
+}
+
+/// The lobby as data: every other live top-level session, this checkout's
+/// first, with the facts each row of the block shows.
+pub fn on_demand_json(
+    store: &Store,
+    events: &[Event],
+    views: &[SessionView],
+    ctx: &Context,
+) -> serde_json::Value {
+    let aliases = harbard_core::alias::read(store);
+    let said = intent_times(events);
+    let children = live_children(views);
+    let deps = crate::dependency::cached_views(store).unwrap_or_default();
+    let mine = my_repository(ctx);
+    let mut rows: Vec<(bool, serde_json::Value)> = others(views, &ctx.session)
+        .into_iter()
+        .map(|v| {
+            let here = mine.is_some() && repository(v) == mine;
+            let (waits_on, _) = waits(&deps, &v.session);
+            let row = serde_json::json!({
+                "session": v.session,
+                "name": harbard_core::fleet::display_name(&aliases, &v.session).0,
+                "harness": v.harness,
+                "repo": repository(v),
+                "branch": v.branch,
+                "here": here,
+                "intent": v.intent.as_deref().filter(|t| !t.trim().is_empty()),
+                "intent_ms": said.get(v.session.as_str()),
+                "reach": reach(store, v).key(),
+                "waits_on": waits_on.iter().map(|d| d.responder_session.clone()).collect::<Vec<_>>(),
+                "subagents": children.get(v.session.as_str()).copied().unwrap_or(0),
+            });
+            (here, row)
+        })
+        .collect();
+    rows.sort_by_key(|(here, _)| !*here);
+    serde_json::Value::Array(rows.into_iter().map(|(_, row)| row).collect())
+}
+
+fn room(
+    store: &Store,
+    events: &[Event],
+    views: &[SessionView],
+    ctx: &Context,
+    now: u64,
+) -> Option<String> {
     let aliases = harbard_core::alias::read(store);
     let said = intent_times(events);
     let children = live_children(views);
@@ -296,7 +357,7 @@ pub fn arrival(
         };
         lines.push(format!("  elsewhere: {}{tail}", named.join(", ")));
     }
-    if !has_intent(events, &ctx.session) {
+    if ctx.role == Role::Main && ctx.parent.is_none() && !has_intent(events, &ctx.session) {
         lines.push(
             "Say what you are working on before your first stop: harbard intent \"…\". \
              The sessions in this checkout hear it once, quietly."

@@ -42,6 +42,7 @@ Everyday:
   owed             What you owe, most urgent first
   ls               Who is here, and who is reachable
   ping             Before writing: is it working, can a warning wake it
+  lobby            Who else is working, and on what
   thread           Read a whole conversation
   search           Search everything said on the bus
   attach           Copy a file for the operator to see
@@ -215,6 +216,12 @@ pub enum Cmd {
         #[arg(long, value_name = "TEXT")]
         intro: Option<String>,
     },
+    /// Who else is on the bus now: the sessions of this checkout by name, what
+    /// each said it works on and when, whether a warning wakes it, whom it
+    /// waits on and its subagents, then how many work elsewhere. The block a
+    /// session reads at its start, on demand. Reads only.
+    #[command(after_help = "Examples:\n  harbard lobby\n  harbard lobby --json")]
+    Lobby,
     /// Where one session stands before you write to it. Reads only; it is
     /// not disturbed.
     ///
