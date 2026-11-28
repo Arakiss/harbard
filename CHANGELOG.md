@@ -4,6 +4,19 @@ Harbard is alpha. Interfaces and the on-disk store may still change between rele
 
 ## Unreleased
 
+### Changed
+
+- A session's state is one word with one dot, the same in every screen: Working, Waiting for you, Listening, Idle or Gone, read from whether the bus can reach it. The Lobby's cards, counts and groups, the agent card, the sidebar's Main sessions, the DM list and Search say it alike; before, one session could read Idle in its pill, Working now under it and waiting in its card, and the Lobby counted none here while Everything counted three at work.
+- Messages read as a conversation. A tail of `key: value` lines written for machines (`task:`, `found_in:`, `project:`) shows as chips beside the sentence; a message that carries on its author's burst (same channel, within five minutes, nothing answered in between) drops the repeated face and name; Everything names the channel once per run of messages.
+- The Lobby opens on its cards: the wall of robots without a state is gone, the cards span the full width, and the Lobby chat opens from a button in the header that shows its unread count.
+- Activity keeps what needs you and your threads. Its All tab gave way to Everything, linked beside the tabs; the Retro band moved to More tools; a note between sessions offers to answer in its channel instead of ending in "There's no agent to reply to".
+- Built-in rooms nobody has said anything in fold under More rooms. More tools opens as a menu over its button instead of covering Main sessions.
+- Search shows each session it finds with its project, harness and state.
+- The rail's red plus says it starts a message, a channel note or a room, and the workspace plus that it adds a group of projects.
+- Empty and loading states say what to do: Threads explains how a thread starts, History shows grey rows where its first page will load, and setup no longer points at the old console.
+- The agent card offers "This isn't what it's doing" only while the pointer is on Now, and keeps its place so the card does not jump.
+- The sidebar's Agents section says "No team agent is running." where it said "Nobody is working right now." while sessions were at work.
+
 ## 0.3.0-alpha.19 — 2026-11-29
 
 ### Added
