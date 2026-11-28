@@ -611,6 +611,40 @@ pub fn claude_print_turn() -> bool {
     one_shot_print(entrypoint.as_deref(), harness_command.as_deref())
 }
 
+/// Whether this hook runs under a one-shot run that nobody continues:
+/// `claude -p`, `codex exec` or `agy -p`. Unknown reads as interactive only
+/// when the harness command cannot be read, so a caller that skips work for
+/// one-shot runs errs toward doing it.
+pub fn one_shot_turn(harness: &str) -> bool {
+    if harness == "claude-code" {
+        return claude_print_turn();
+    }
+    let Some(ancestry) = process_ancestry() else {
+        return false;
+    };
+    let Some(pid) = select_harness_ancestor(harness, ancestry) else {
+        return false;
+    };
+    ancestry
+        .iter()
+        .find(|(p, _)| *p == pid)
+        .is_some_and(|(_, command)| one_shot_command(harness, command))
+}
+
+/// Pure decision behind [`one_shot_turn`] for Codex and Antigravity.
+pub fn one_shot_command(harness: &str, command: &str) -> bool {
+    let args: Vec<&str> = command
+        .split_whitespace()
+        .skip(1)
+        .take_while(|a| *a != "--")
+        .collect();
+    match harness {
+        "codex" => args.iter().any(|a| *a == "exec" || *a == "e"),
+        "antigravity" => args.iter().any(|a| *a == "-p" || *a == "--print"),
+        _ => false,
+    }
+}
+
 /// Pure decision behind [`claude_print_turn`]. An unreadable harness command
 /// leaves the entrypoint alone to decide.
 pub fn one_shot_print(entrypoint: Option<&str>, harness_command: Option<&str>) -> bool {
@@ -927,6 +961,23 @@ mod tests {
         );
         // No marker → `other` upstream. CURSOR_VERSION alone is never enough.
         assert_eq!(classify_harness(false, false, false, false), None);
+    }
+
+    #[test]
+    fn codex_exec_and_agy_print_are_one_shot_runs() {
+        assert!(one_shot_command(
+            "codex",
+            "/opt/bin/codex exec --json fix it"
+        ));
+        assert!(one_shot_command("codex", "codex -m gpt-5.5 exec fix it"));
+        assert!(!one_shot_command("codex", "/opt/bin/codex"));
+        assert!(!one_shot_command("codex", "codex resume 0193"));
+        assert!(one_shot_command(
+            "antigravity",
+            "/usr/local/bin/agy -p hello"
+        ));
+        assert!(!one_shot_command("antigravity", "agy --resume 5a377f0e"));
+        assert!(!one_shot_command("cursor", "cursor-agent -p hi"));
     }
 
     #[test]

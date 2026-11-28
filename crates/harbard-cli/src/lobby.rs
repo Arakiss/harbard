@@ -243,7 +243,7 @@ pub fn arrival(
     ctx: &Context,
     now: u64,
 ) -> Option<String> {
-    if ctx.role == Role::Herd || ctx.parent.is_some() {
+    if ctx.role != Role::Main || ctx.parent.is_some() {
         return None;
     }
     let aliases = harbard_core::alias::read(store);
@@ -309,15 +309,15 @@ pub fn arrival(
 /// The reason `stop-check` holds a stop for, once per session, or `None`.
 ///
 /// Only a main session that never said what it works on, and only on a turn
-/// someone can continue: a one-shot `claude -p` run would pay a second turn
-/// for a line nobody reads.
+/// someone can continue: a one-shot `claude -p`, `codex exec` or `agy -p` run
+/// would pay a second turn for a line nobody reads.
 pub fn intent_hold(events: &[Event], ctx: &Context, already_held: bool) -> Option<String> {
     if already_held
-        || ctx.role == Role::Herd
+        || ctx.role != Role::Main
         || ctx.parent.is_some()
         || recorded_as_subagent(events, &ctx.session)
         || has_intent(events, &ctx.session)
-        || crate::context::claude_print_turn()
+        || crate::context::one_shot_turn(&ctx.harness)
     {
         return None;
     }
@@ -333,7 +333,7 @@ pub fn intent_hold(events: &[Event], ctx: &Context, already_held: bool) -> Optio
 fn recorded_as_subagent(events: &[Event], session: &str) -> bool {
     events
         .iter()
-        .any(|e| e.session == session && (e.role == Role::Herd || e.parent.is_some()))
+        .any(|e| e.session == session && (e.role != Role::Main || e.parent.is_some()))
 }
 
 /// The quiet note a session's first intent sends to its checkout, when
@@ -346,7 +346,7 @@ pub fn announcement(
     intent: &str,
     aliases: &harbard_core::alias::Aliases,
 ) -> Option<(harbard_core::Recipient, String)> {
-    if ctx.role == Role::Herd || ctx.parent.is_some() || intent.trim().is_empty() {
+    if ctx.role != Role::Main || ctx.parent.is_some() || intent.trim().is_empty() {
         return None;
     }
     if has_intent(events_before, &ctx.session) || recorded_as_subagent(events_before, &ctx.session)
