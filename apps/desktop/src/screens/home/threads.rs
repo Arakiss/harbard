@@ -98,7 +98,12 @@ impl Render for ThreadsScreen {
         let head = ui::pane_header(t(cx, "home.threads"), &theme).flex_none();
 
         let body = if parents.is_empty() {
-            empty_state(None, t(cx, "home.noThreadsYet"), &theme).into_any_element()
+            empty_state(
+                Some(t(cx, "home.noThreadsTitle")),
+                t(cx, "home.noThreadsYet"),
+                &theme,
+            )
+            .into_any_element()
         } else {
             let shared: Arc<WorkspaceView> = view.clone();
             list(self.list.clone(), move |ix, _window, cx| {

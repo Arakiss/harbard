@@ -13,7 +13,7 @@
   "errorWire": "Couldn't connect",
   "title": "Set up harbard",
   "notNow": "Not now",
-  "welcomeLead": "Connect your coding agents to harbard so they receive your notes, accept the work you hand them and appear in the console.",
+  "welcomeLead": "Connect your coding agents to harbard so they receive your notes, accept the work you hand them and appear in this app.",
   "welcomeNote": "An agent only hears your notes through a hook, which gives it a summary at the start of each turn. Without connecting it, your messages seem not to arrive.",
   "searchThisMac": "Search this Mac",
   "searching": "Searching this Mac",
@@ -36,6 +36,6 @@
   "chooseAgain": "Choose again",
   "retry": "Retry",
   "doneTitle": "All set",
-  "doneNote": "Open a session in any of them: it will show up in the console and start receiving your notes.",
+  "doneNote": "Open a session in any of them: it will show up in this app and start receiving your notes.",
   "opening": "Opening…"
 }

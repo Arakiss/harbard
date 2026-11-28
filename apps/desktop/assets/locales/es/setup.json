@@ -13,7 +13,7 @@
   "errorWire": "No se ha podido conectar",
   "title": "Configurar harbard",
   "notNow": "Ahora no",
-  "welcomeLead": "Conecta tus agentes de código con harbard: así reciben tus notas, aceptan el trabajo que les pasas y aparecen en la consola.",
+  "welcomeLead": "Conecta tus agentes de código con harbard: así reciben tus notas, aceptan el trabajo que les pasas y aparecen en esta app.",
   "welcomeNote": "Un agente solo se entera de tus notas a través de un hook, que le pasa un resumen al empezar cada turno. Sin conectarlo, parece que los mensajes no llegan.",
   "searchThisMac": "Buscar en este Mac",
   "searching": "Buscando en este Mac",
@@ -36,6 +36,6 @@
   "chooseAgain": "Volver a elegir",
   "retry": "Reintentar",
   "doneTitle": "Todo listo",
-  "doneNote": "Abre una sesión en cualquiera de ellas: aparecerá en la consola y empezará a recibir tus notas.",
+  "doneNote": "Abre una sesión en cualquiera de ellas: aparecerá en esta app y empezará a recibir tus notas.",
   "opening": "Abriendo…"
 }

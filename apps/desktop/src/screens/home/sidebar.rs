@@ -45,6 +45,8 @@ pub struct Sidebar {
     scroll: ScrollHandle,
     /// "More channels (n)" open.
     more_channels: bool,
+    /// "More rooms (n)" open: the built-in rooms nobody spoke in.
+    more_rooms: bool,
     /// "See all (n)": every active agent, not only the first eight.
     see_all: bool,
     inactive: bool,
@@ -134,6 +136,7 @@ impl Sidebar {
         Sidebar {
             scroll: ScrollHandle::new(),
             more_channels: false,
+            more_rooms: false,
             see_all: false,
             inactive: false,
             temporary: false,
@@ -854,8 +857,34 @@ impl Render for Sidebar {
             .iter()
             .filter(|c| c.id != crate::derive::rooms::LOBBY)
             .collect();
-        for c in &listed {
+        // A built-in room nobody has said anything in folds away (UI audit
+        // F8): by its own notice it wakes nobody, so it only adds a name.
+        let silent = |c: &Channel| {
+            crate::derive::rooms::is_built_in(&c.id)
+                && !is_current(&c.id)
+                && !view.messages.iter().any(|m| m.channels.contains(&c.id))
+        };
+        let (quiet, spoken): (
+            Vec<&&std::borrow::Cow<Channel>>,
+            Vec<&&std::borrow::Cow<Channel>>,
+        ) = listed.iter().partition(|c| silent(c));
+        for c in &spoken {
             list.push(channel_row(c, is_current(&c.id), ink, cx));
+        }
+        if !quiet.is_empty() {
+            let label = tv(cx, "home.moreRooms", &[("count", &quiet.len().to_string())]);
+            list.push(fold_row(
+                "more-rooms",
+                label,
+                Some(self.more_rooms),
+                ink,
+                self.flip(|s| &mut s.more_rooms, cx),
+            ));
+            if self.more_rooms {
+                for c in &quiet {
+                    list.push(channel_row(c, false, ink, cx));
+                }
+            }
         }
         if listed.is_empty() {
             list.push(

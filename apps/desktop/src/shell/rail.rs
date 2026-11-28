@@ -786,7 +786,7 @@ impl Render for Rail {
             })
             .cursor_pointer()
             .focus_ring(&theme, false)
-            .tooltip(kit_theme::tip(t(cx, "shell.create")))
+            .tooltip(kit_theme::tip(t(cx, "shell.createTip")))
             .on_click(cx.listener(|r, _, window, cx| {
                 r.set_create(!r.create, window, cx);
             }))
