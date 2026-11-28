@@ -19,6 +19,7 @@ pub mod huginn;
 pub mod install;
 pub mod lane;
 pub mod lifecycle;
+pub mod lobby;
 pub mod machine;
 pub mod mcp;
 pub mod memory_sink;
@@ -174,7 +175,8 @@ fn run() -> i32 {
             now,
         ),
         Cmd::Channel { action } => rooms::cmd_channel(&store, common, action, now),
-        Cmd::Intent { text } => cmd_write(&store, common, EventKind::Intent, text, None, now),
+        Cmd::Intent { text } => cmd_intent(&store, common, text, now),
+        Cmd::Ping { target } => cmd_ping(&store, common, target, now),
         Cmd::Note {
             kind,
             text,
@@ -2545,6 +2547,16 @@ fn cmd_note_with(
     emit_write_with_receipt(common, &event, &receipt);
     if let Some(c) = ended_notice {
         eprintln!("{}", c.line());
+    } else if note_kind.interrupts()
+        && let Some(t) = event
+            .to
+            .as_ref()
+            .filter(|t| t.kind == harbard_core::event::RecipientKind::Session)
+        && let Some(line) = asleep_notice(store, common, &t.value, now)
+    {
+        // Live but with nothing to wake it: the author learns now, while it
+        // can still write to the operator instead, not hours later in `trace`.
+        eprintln!("{line}");
     }
     // How many readers this note can actually reach, said while the author can
     // still do something about it. Every receipt used to read identically
@@ -2688,6 +2700,22 @@ fn close_channel_unused(
 /// the live sessions sharing its checkout so the author has somewhere to go.
 ///
 /// `None` when the session is live, unknown, or is the author's own.
+/// A live session that no watcher can wake reads this note at its next
+/// prompt, which only a person gives it.
+fn asleep_notice(store: &Store, common: &Common, session: &str, now: u64) -> Option<String> {
+    let read = store.read(harbard_core::Window::Recent);
+    let views = query::sessions(store, &read.events, now, stale_secs(common));
+    let view = views.iter().find(|v| v.session == session)?;
+    if lobby::reach(store, view) != lobby::Reach::Asleep {
+        return None;
+    }
+    let (name, _) = harbard_core::fleet::display_name(&harbard_core::alias::read(store), session);
+    Some(format!(
+        "harbard: {name} is waiting with nothing that can wake it ({}); it reads this at its next prompt. If it cannot wait, tell the operator: harbard note --to operator \"…\"",
+        view.harness
+    ))
+}
+
 fn session_ended_notice(
     store: &Store,
     common: &Common,
@@ -3118,6 +3146,72 @@ fn cmd_export_learning(store: &Store, common: &Common, since: &str, now: u64) ->
     0
 }
 
+/// `ping`: where one session stands, from the bus alone ([`lobby::ping`]).
+fn cmd_ping(store: &Store, common: &Common, target: &str, now: u64) -> i32 {
+    let asked = harbard_core::Recipient {
+        kind: harbard_core::event::RecipientKind::Session,
+        value: target
+            .trim_start_matches("session:")
+            .trim_start_matches('@')
+            .to_string(),
+    };
+    let session = match resolve_session_recipient(store, common, Some(asked), now) {
+        Ok(Some(r)) => r.value,
+        Ok(None) => return fail("name a session: harbard ping <id|prefix|callsign>"),
+        Err(e) => return fail(e),
+    };
+    let read = store.read(Window::All);
+    let views = query::sessions(store, &read.events, now, stale_secs(common));
+    let Some(view) = views.iter().find(|v| v.session == session) else {
+        return fail(format!(
+            "no session {session} on this bus; `harbard ls --all` lists every one"
+        ));
+    };
+    let waits = dependency::cached_views(store).unwrap_or_default();
+    let report = lobby::ping(store, &read.events, &views, view, &waits, now);
+    if common.json {
+        print_stdout(&serde_json::to_string_pretty(&report.json).unwrap_or_default());
+    } else {
+        print_stdout(&report.text);
+    }
+    0
+}
+
+/// `intent`: record the work, and on a session's first intent tell the live
+/// sessions of its checkout once, quietly ([`lobby::announcement`]).
+fn cmd_intent(store: &Store, common: &Common, text: &str, now: u64) -> i32 {
+    let ctx = Context::resolve(common);
+    let before = store.read(Window::All);
+    let views = query::sessions(store, &before.events, now, stale_secs(common));
+    let aliases = harbard_core::alias::read(store);
+    let notice = lobby::announcement(&before.events, &views, &ctx, text, &aliases);
+    let code = cmd_write(store, common, EventKind::Intent, text, None, now);
+    if code != 0 {
+        return code;
+    }
+    if let Some((to, line)) = notice {
+        let event = build_event(&ctx, EventKind::Note, &line, Some(to), now);
+        if event.to_line().is_ok() && append_event(store, &event).is_ok() {
+            oplog(
+                store,
+                &harbard_core::oplog::OpEvent::note_appended(
+                    now,
+                    &event.id,
+                    "fyi",
+                    event.to.as_ref().map(|r| format!("repo:{}", r.value)),
+                    "intent",
+                    &ctx.session,
+                    &ctx.harness,
+                ),
+            );
+            if !common.json {
+                eprintln!("harbard: the sessions in this checkout hear it once, quietly");
+            }
+        }
+    }
+    0
+}
+
 fn cmd_write(
     store: &Store,
     common: &Common,
@@ -3309,7 +3403,11 @@ fn cmd_ls(store: &Store, common: &Common, all: bool, now: u64) -> i32 {
         before - sessions.len()
     };
     let aliases = harbard_core::alias::read(store);
-    let out = render::ls(&sessions, &aliases, now, common.json);
+    let reach: std::collections::HashMap<String, lobby::Reach> = sessions
+        .iter()
+        .map(|s| (s.session.clone(), lobby::reach(store, s)))
+        .collect();
+    let out = render::ls(&sessions, &aliases, &reach, now, common.json);
     print_stdout(&out);
     if ended > 0 && !common.json {
         eprintln!("harbard: {ended} ended session(s) hidden — `harbard ls --all` shows them");
@@ -4213,9 +4311,9 @@ fn cmd_brief(store: &Store, common: &Common, touch: bool, now: u64) -> i32 {
     // dependency result. SessionStart only: standing conditions — held lanes,
     // a contested checkout, unhealthy hooks (one-shot) — said once on the way
     // in; repeating them on every prompt buries the notes that need reading.
-    // There is no intent or name reminder: a session that never names itself
-    // already carries a derived callsign, and a stale intent asks nothing of
-    // the reader.
+    // There is no name reminder: a session that never names itself already
+    // carries a derived callsign. The intent is asked once, by the first stop
+    // (`lobby::intent_hold`), not on every prompt.
     let session_start = !touch;
     let reader = harbard_core::Reader {
         session: &ctx.session,
@@ -4277,6 +4375,19 @@ fn cmd_brief(store: &Store, common: &Common, touch: bool, now: u64) -> i32 {
         harbard_core::brief::MAX_BYTES,
     );
     let ack_nudged = want_ack && out_text.as_ref().is_some_and(|t| t.contains("ack_pending"));
+    // SessionStart: who else is here, after the digest and outside its byte
+    // budget, so it never displaces a note.
+    let out_text = if session_start {
+        match (
+            out_text,
+            lobby::arrival(store, &read.events, &views, &ctx, now),
+        ) {
+            (Some(t), Some(lobby)) => Some(format!("{t}\n{lobby}")),
+            (t, lobby) => t.or(lobby),
+        }
+    } else {
+        out_text
+    };
     // SessionStart: the rules the operator approved, short and in their own bounded
     // block after the digest, so they never crowd out a note.
     let out_text = if session_start {
@@ -4432,6 +4543,7 @@ fn cmd_brief(store: &Store, common: &Common, touch: bool, now: u64) -> i32 {
     } else {
         state_news
     };
+
     let out_text = match (out_text, block) {
         (Some(brief), Some(block)) => Some(format!("{brief}\n{block}")),
         (brief, block) => brief.or(block),

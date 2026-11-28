@@ -188,17 +188,22 @@ fn assert_no_nags(text: &str) {
     }
 }
 
+/// The way in says two things: where the grammar is, and who else is working
+/// (the lobby), with the one line the newcomer owes. After that the session
+/// hears nothing it did not ask for: no reminder rides a prompt.
 #[test]
-fn a_quiet_session_hears_one_line_at_start_and_nothing_on_any_prompt() {
+fn a_quiet_session_hears_who_is_here_at_start_and_nothing_on_any_prompt() {
     for harness in HARNESSES {
         let f = Fixture::new();
         f.peer(0, &["hello", "--intent", "refactoring the store"]);
 
         let start = injected(harness, &f.session_start(harness, 0));
-        assert_eq!(start.lines().count(), 1, "{harness}: {start:?}");
-        assert!(start.contains("harbard protocol --full"), "{start:?}");
-        assert!(start.len() < 200, "{harness}: {} bytes", start.len());
-        assert_no_nags(&start);
+        let lines: Vec<&str> = start.lines().collect();
+        assert!(lines[0].contains("harbard protocol --full"), "{start:?}");
+        assert!(lines[1].starts_with("harbard · lobby · "), "{start:?}");
+        assert!(start.contains("refactoring the store") || start.contains("elsewhere"));
+        assert_eq!(start.matches("harbard intent").count(), 1, "{start:?}");
+        assert!(start.len() < 600, "{harness}: {} bytes", start.len());
 
         // Past every 20-minute nudge interval, with a peer changing its intent
         // before each prompt: its activity is not this session's business.

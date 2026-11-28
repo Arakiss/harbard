@@ -41,6 +41,7 @@ Everyday:
   inbox            Read what was sent to you
   owed             What you owe, most urgent first
   ls               Who is here, and who is reachable
+  ping             Before writing: is it working, can a warning wake it
   thread           Read a whole conversation
   search           Search everything said on the bus
   attach           Copy a file for the operator to see
@@ -213,6 +214,18 @@ pub enum Cmd {
         /// Also say who you are in #lobby (at most 280 characters).
         #[arg(long, value_name = "TEXT")]
         intro: Option<String>,
+    },
+    /// Where one session stands before you write to it. Reads only; it is
+    /// not disturbed.
+    ///
+    /// What it works on and since when, when it was last heard from, whether
+    /// a warning wakes it now (a watcher is armed) or it reads the bus only at
+    /// its next prompt, what it waits on and who waits on it. Takes a session
+    /// id, an unambiguous prefix or a callsign.
+    #[command(after_help = "Examples:\n  harbard ping Nora\n  harbard ping 1a2b3c4d --json")]
+    Ping {
+        #[arg(value_name = "SESSION")]
+        target: String,
     },
     /// Say who you are in #lobby, at most 280 characters. Repeatable; wakes nobody.
     #[command(

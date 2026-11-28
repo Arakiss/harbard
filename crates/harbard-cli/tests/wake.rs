@@ -44,6 +44,10 @@ fn hello(home: &Path, session: &str, harness: &str) {
             harness,
             "--cwd",
             home.to_str().unwrap(),
+            // Said up front: a session that never says what it works on has
+            // its first stop held once for it, which these tests are not about.
+            "--intent",
+            "testing the stop hooks",
         ],
     );
     assert!(out.status.success(), "hello {session}");
@@ -2046,4 +2050,146 @@ fn a_throttled_tool_call_says_nothing_until_its_window_passes() {
     // An unthrottled call (the window passed) hands it over.
     let out = post_tool_use(&home, "me", None);
     assert!(String::from_utf8_lossy(&out.stdout).contains("within the window"));
+}
+
+/// `me` opens a dependency on `peer` and returns its id.
+fn open_dependency_on_peer(home: &Path) -> String {
+    let open = run(
+        home,
+        &[
+            "dependency",
+            "open",
+            "--json",
+            "--to",
+            "session:peer",
+            "--condition",
+            "CI green on main",
+            "--resume",
+            "merge",
+            "--session",
+            "me",
+            "--harness",
+            "claude-code",
+            "--cwd",
+            home.to_str().unwrap(),
+        ],
+    );
+    assert!(
+        open.status.success(),
+        "{}",
+        String::from_utf8_lossy(&open.stderr)
+    );
+    let opened: serde_json::Value = serde_json::from_slice(&open.stdout).unwrap();
+    opened["id"]
+        .as_str()
+        .or_else(|| opened["dependency"]["id"].as_str())
+        .expect("dependency id")
+        .to_string()
+}
+
+/// The only session that could resolve a dependency ends with it pending:
+/// the one waiting is woken, instead of waiting a day for nobody.
+#[test]
+fn the_peer_you_wait_on_ending_wakes_you() {
+    let home = two_sessions();
+    let dep = open_dependency_on_peer(&home);
+    touch(&home, "me");
+    let child = spawn_watch(
+        &home,
+        "me",
+        &["--lifetime-secs", "30", "--coalesce-ms", "200"],
+    );
+    armed();
+    let bye = run(
+        &home,
+        &[
+            "bye",
+            "--session",
+            "peer",
+            "--harness",
+            "codex",
+            "--cwd",
+            home.to_str().unwrap(),
+        ],
+    );
+    assert!(bye.status.success());
+    let (code, _, stderr, _) = finish(child, Duration::from_secs(10));
+    assert_eq!(code, 2, "{stderr}");
+    assert!(stderr.contains("nobody is left to resolve it"), "{stderr}");
+    assert!(stderr.contains(&dep), "{stderr}");
+    assert!(stderr.contains("CI green on main"), "{stderr}");
+}
+
+/// Any other session ending wakes nobody.
+#[test]
+fn a_bye_from_someone_you_do_not_wait_on_wakes_nobody() {
+    let home = two_sessions();
+    hello(&home, "bystander", "codex");
+    open_dependency_on_peer(&home);
+    touch(&home, "me");
+    let child = spawn_watch(&home, "me", &["--lifetime-secs", "2"]);
+    armed();
+    let bye = run(
+        &home,
+        &[
+            "bye",
+            "--session",
+            "bystander",
+            "--harness",
+            "codex",
+            "--cwd",
+            home.to_str().unwrap(),
+        ],
+    );
+    assert!(bye.status.success());
+    let (code, _, stderr, _) = finish(child, Duration::from_secs(10));
+    // The lifetime ends it, and it still waits: that is the only thing said.
+    assert_eq!(code, 2, "{stderr}");
+    assert!(!stderr.contains("nobody is left"), "{stderr}");
+    assert!(stderr.contains("stops now"), "{stderr}");
+}
+
+/// A watcher at the end of its life says what the session still waits on,
+/// once, rather than leaving it deaf; with nothing pending it stays silent.
+#[test]
+fn a_watcher_that_expires_while_you_wait_says_so() {
+    let home = two_sessions();
+    let dep = open_dependency_on_peer(&home);
+    touch(&home, "me");
+    let (code, _, stderr, _) = finish(
+        spawn_watch(&home, "me", &["--lifetime-secs", "1"]),
+        Duration::from_secs(10),
+    );
+    assert_eq!(code, 2, "{stderr}");
+    assert!(stderr.contains("stops now"), "{stderr}");
+    assert!(stderr.contains(&dep), "{stderr}");
+
+    // Settled: the next watcher expires quietly.
+    let cancel = run(
+        &home,
+        &[
+            "dependency",
+            "cancel",
+            &dep,
+            "--reason",
+            "not needed",
+            "--session",
+            "me",
+            "--harness",
+            "claude-code",
+            "--cwd",
+            home.to_str().unwrap(),
+        ],
+    );
+    assert!(
+        cancel.status.success(),
+        "{}",
+        String::from_utf8_lossy(&cancel.stderr)
+    );
+    touch(&home, "me");
+    let (code, _, stderr, _) = finish(
+        spawn_watch(&home, "me", &["--lifetime-secs", "1"]),
+        Duration::from_secs(10),
+    );
+    assert_eq!(code, 0, "{stderr}");
 }
