@@ -65,6 +65,10 @@ enum Row {
     Deleted,
     Error,
     Empty,
+    /// The first page is on its way: a line saying so and grey rows where
+    /// the results will be (UI audit F14).
+    Loading,
+    Skeleton,
     Day(u64),
     Item(usize),
     More,
@@ -356,6 +360,10 @@ impl HistoryScreen {
         if !self.loading && self.error.is_none() && self.items.is_empty() {
             rows.push(Row::Empty);
         }
+        if self.loading && self.items.is_empty() && self.error.is_none() {
+            rows.push(Row::Loading);
+            rows.extend(std::iter::repeat_n(Row::Skeleton, 6));
+        }
         for (_, list) in by_day(&self.items) {
             rows.push(Row::Day(self.items[list[0]].end_ms));
             rows.extend(list.into_iter().map(Row::Item));
@@ -414,6 +422,42 @@ impl HistoryScreen {
                     (t(cx, "history.emptyTitle"), t(cx, "history.emptyHint"))
                 };
                 kit::empty_block(Some(title), vec![hint.into_any_element()], &theme)
+                    .into_any_element()
+            }
+            Row::Loading => div()
+                .px(px(space::GUTTER))
+                .pt(px(space::LG))
+                .pb(px(space::SM))
+                .child(ui::text(
+                    t(cx, "history.loadingFirst"),
+                    size::SMALL,
+                    weight::REGULAR,
+                    theme.c("ink-3"),
+                ))
+                .into_any_element(),
+            Row::Skeleton => {
+                let bar = |w: f32| {
+                    div()
+                        .h(px(10.))
+                        .w(px(w))
+                        .rounded(px(5.))
+                        .bg(theme.c("surface-2"))
+                };
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(space::LG))
+                    .px(px(space::GUTTER))
+                    .py(px(space::MD))
+                    .child(div().size(px(32.)).rounded(px(8.)).bg(theme.c("surface-2")))
+                    .child(
+                        div()
+                            .flex()
+                            .flex_col()
+                            .gap(px(space::SM))
+                            .child(bar(180.))
+                            .child(bar(320.)),
+                    )
                     .into_any_element()
             }
             Row::Day(ms) => day_divider(day_title(ms, now, cx), &theme).into_any_element(),

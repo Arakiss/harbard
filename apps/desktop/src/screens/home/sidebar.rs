@@ -1210,6 +1210,7 @@ impl Sidebar {
             .on_click(self.flip(|s| &mut s.more_tools, cx));
 
         let mut foot = div()
+            .relative()
             .flex()
             .flex_col()
             .flex_none()
@@ -1257,11 +1258,26 @@ impl Sidebar {
                     |_, cx| nav::navigate(Route::Setup, cx),
                 ),
             ];
+            // A menu over its button (UI audit F13): it no longer pushes the
+            // sidebar up nor sits on Main sessions as if it were a section.
+            let theme = cx.global::<Theme>().clone();
             let mut items = div()
+                .id("sb-more-menu")
+                .absolute()
+                .left(px(space::MD))
+                .right(px(space::MD))
+                .bottom_full()
+                .mb(px(space::XS))
                 .flex()
                 .flex_col()
                 .gap(px(space::HAIR))
-                .mb(px(space::XS));
+                .p(px(space::XS))
+                .rounded(px(radius::MD))
+                .border_1()
+                .border_color(ink.line)
+                .bg(theme.c("surface-2"))
+                .shadow_lg()
+                .occlude();
             for (id, icon, title, desc, go) in tools {
                 let close = cx.listener(|this, _: &ClickEvent, _, cx| {
                     this.more_tools = false;

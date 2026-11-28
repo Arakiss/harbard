@@ -182,6 +182,44 @@ impl Render for SearchScreen {
             for a in &r.agents {
                 let route = Route::direct(Some(a.key.clone()));
                 let on = cursor == Some(targets.len());
+                // Which one to open (UI audit F18): its project, harness and
+                // state, as the Lobby says them.
+                let entry = view.lobby.iter().find(|l| l.key == a.key);
+                let state =
+                    entry.map(|l| crate::derive::state::State::of(l.reach.as_deref(), &l.presence));
+                let mut meta: Vec<SharedString> = Vec::new();
+                if let Some(p) = entry
+                    .and_then(|l| l.project.clone())
+                    .or_else(|| a.channels.first().cloned())
+                {
+                    meta.push(p.into());
+                }
+                if let Some(l) = entry {
+                    meta.push(crate::derive::lobby::harness_name(&l.harness, cx));
+                }
+                let meta_line = div()
+                    .flex()
+                    .items_center()
+                    .gap(px(space::SM))
+                    .child(ui::text(
+                        meta.join(" · "),
+                        ui::size::SMALL,
+                        ui::weight::REGULAR,
+                        theme.c("ink-3"),
+                    ))
+                    .children(state.map(|st| {
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap(px(space::XS))
+                            .child(div().size(px(7.)).rounded_full().bg(theme.c(st.tone())))
+                            .child(ui::text(
+                                st.word(cx),
+                                ui::size::SMALL,
+                                ui::weight::REGULAR,
+                                theme.c("ink-2"),
+                            ))
+                    }));
                 targets.push((children.len(), route.clone()));
                 children.push(
                     div()
@@ -198,6 +236,7 @@ impl Render for SearchScreen {
                         .child(
                             parts::item_body()
                                 .child(parts::item_title(agent_name(a, cx), true, &theme))
+                                .child(meta_line)
                                 .child(parts::item_preview(
                                     a.description
                                         .clone()

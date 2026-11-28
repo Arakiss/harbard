@@ -25,6 +25,7 @@
   "noMatchesHint": "Prueba con otro canal o con otras palabras.",
   "emptyHint": "Aquí aparecerán las sesiones y los agentes cuando terminen.",
   "loading": "Cargando…",
+  "loadingFirst": "Leyendo las sesiones del último mes…",
   "loadMore": "Cargar más",
   "endOfMonth": "Eso es todo el último mes."
 }

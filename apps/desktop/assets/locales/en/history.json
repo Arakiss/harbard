@@ -25,6 +25,7 @@
   "noMatchesHint": "Try another channel or different words.",
   "emptyHint": "Sessions and agents will show up here when they finish.",
   "loading": "Loading…",
+  "loadingFirst": "Reading the last month of sessions…",
   "loadMore": "Load more",
   "endOfMonth": "That's the whole month."
 }
