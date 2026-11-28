@@ -4,6 +4,18 @@ Harbard is alpha. Interfaces and the on-disk store may still change between rele
 
 ## Unreleased
 
+### Added
+
+- **Everything**, first in the sidebar and where the app now opens: what needs you, who is in a turn and on what, and what was said since you last looked, then every message of every channel and workspace, newest first, under the channel and workspace it was said in. A line marks where the new ones end, a chip per busy channel narrows the stream, and the line above a message opens its channel in its own workspace to answer there.
+
+### Fixed
+
+- Project channels show what sessions said to one another. Serve handed the app only the notes for the operator or for everyone, so a note to a repository or between two sessions never reached a channel and every project channel read as empty (a week held 303 notes to repositories and 70 between sessions). A note to a repository shows in its channel, one to a session in its author's channel naming who it was for, answers in the thread of what they answer, authors by their alias. They never count as unread and never raise a Needs you card.
+
+### Changed
+
+- A project channel with nothing said in it and nobody working there in the last day folds under More projects whatever its age, and one that never had any activity is no longer listed in the sidebar.
+
 ## 0.3.0-alpha.18 — 2026-11-28
 
 ### Added
