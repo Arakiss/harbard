@@ -117,6 +117,27 @@ struct Data {
     order: Vec<At>,
     rows: Vec<Row>,
     marks: HashMap<String, MachineMark>,
+    /// Messages that continue the one above them (same author, same
+    /// channel, within [`BURST_MS`], nothing answered in between): drawn
+    /// without the face and the name again (UI audit F5).
+    continued: std::collections::HashSet<usize>,
+}
+
+/// How close two messages of one author must be to read as one burst.
+const BURST_MS: u64 = 5 * 60_000;
+
+/// Whether `b` reads as the next line of `a`'s burst.
+pub(crate) fn same_burst(a: &Message, b: &Message) -> bool {
+    a.author == b.author
+        && a.agent == b.agent
+        && a.from == b.from
+        && a.channels == b.channels
+        && b.ts_ms >= a.ts_ms
+        && b.ts_ms - a.ts_ms <= BURST_MS
+        && a.replies.is_empty()
+        && b.reply_to.is_none()
+        && a.structured.is_none()
+        && b.structured.is_none()
 }
 
 impl Data {
@@ -196,13 +217,31 @@ impl Data {
                 }
             }
         }
-        Data {
+        let mut data = Data {
             marks: legible::machine_marks(messages),
             view: arc,
             own,
             order,
             rows,
+            continued: std::collections::HashSet::new(),
+        };
+        let mut prev: Option<usize> = None;
+        let mut continued = std::collections::HashSet::new();
+        for row in &data.rows {
+            match row {
+                Row::Message(i) => {
+                    if let Some(p) = prev
+                        && same_burst(data.message(p), data.message(*i))
+                    {
+                        continued.insert(*i);
+                    }
+                    prev = Some(*i);
+                }
+                _ => prev = None,
+            }
         }
+        data.continued = continued;
+        data
     }
 
     fn message(&self, i: usize) -> &Message {
@@ -226,6 +265,16 @@ impl Data {
     /// One message row with the stream's marker.
     fn item(&self, i: usize, opts: &MessageOpts, cx: &App) -> AnyElement {
         let m = self.message(i);
+        let burst;
+        let opts = if self.continued.contains(&i) && !opts.continued {
+            burst = MessageOpts {
+                continued: true,
+                ..opts.clone()
+            };
+            &burst
+        } else {
+            opts
+        };
         item_with(
             m,
             &self.view,

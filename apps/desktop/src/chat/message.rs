@@ -404,16 +404,36 @@ impl RenderOnce for MessageRow {
         } else if !msg.text.is_empty() {
             let text = words::without_label_prefix(&msg.text, msg.label.as_deref());
             let fold = opts.fold && !opts.in_thread;
-            message_text(
+            // Lines written for machines (`task: CAP-217`) read as chips
+            // beside what was said, not as four lines under it (UI audit F4).
+            let (said, fields) = machine_fields(&text);
+            let body = message_text(
                 &id,
-                &text,
+                &said,
                 &msg.mentions,
                 fold,
                 unfolded,
                 state.clone(),
                 theme,
                 cx,
-            )
+            );
+            if fields.is_empty() {
+                body
+            } else {
+                div()
+                    .flex()
+                    .flex_col()
+                    .child(body)
+                    .child(
+                        div()
+                            .flex()
+                            .flex_wrap()
+                            .gap(px(space::XS))
+                            .mt(px(space::XS))
+                            .children(fields.into_iter().map(|f| ui::chip(f, "", theme))),
+                    )
+                    .into_any_element()
+            }
         } else {
             ui::text(
                 t(cx, "messages.noText"),
@@ -725,6 +745,43 @@ fn mention_runs(text: &str, mentions: &[String]) -> (String, Vec<Range<usize>>) 
 }
 
 /// `MessageText`: the text, folded behind "Show more" when long.
+/// The `key: value` lines at the end of a message, as chip labels, and the
+/// text above them. Only a tail of at least two such lines counts, under at
+/// least one line of prose: a message that is all fields stays as written.
+/// `task` and `project` show their value alone; any other key reads as words
+/// before its value ("found_in: HRB-3" → "found in HRB-3").
+pub fn machine_fields(text: &str) -> (String, Vec<String>) {
+    let lines: Vec<&str> = text.lines().collect();
+    let field = |l: &str| -> Option<(String, String)> {
+        let (k, v) = l.split_once(": ")?;
+        let k = k.trim();
+        let v = v.trim();
+        let key_ok =
+            (2..=20).contains(&k.len()) && k.chars().all(|c| c.is_ascii_lowercase() || c == '_');
+        let value_ok =
+            !v.is_empty() && v.chars().count() <= 40 && v.split_whitespace().count() <= 4;
+        (key_ok && value_ok).then(|| (k.to_string(), v.to_string()))
+    };
+    let tail = lines
+        .iter()
+        .rev()
+        .take_while(|l| field(l).is_some())
+        .count();
+    if tail < 2 || tail >= lines.len() {
+        return (text.to_string(), Vec::new());
+    }
+    let cut = lines.len() - tail;
+    let chips = lines[cut..]
+        .iter()
+        .filter_map(|l| field(l))
+        .map(|(k, v)| match k.as_str() {
+            "task" | "project" | "id" => v,
+            _ => format!("{} {v}", k.replace('_', " ")),
+        })
+        .collect();
+    (lines[..cut].join("\n"), chips)
+}
+
 #[allow(clippy::too_many_arguments)]
 fn message_text(
     id: &str,
@@ -1058,5 +1115,30 @@ mod tests {
         assert!(chip.starts_with(inline_chip::MENTION_PAD));
         assert!(chip.ends_with(inline_chip::MENTION_PAD));
         assert!(chip.contains("@cart"));
+    }
+}
+
+#[cfg(test)]
+mod machine_field_tests {
+    use super::machine_fields;
+
+    #[test]
+    fn trailing_machine_fields_become_chips() {
+        let (said, chips) = machine_fields(
+            "CAP-217 filed: concurrent verifications overwrite each other's build\ntask: CAP-217\nfound_in: HRB-3\nproject: feedback",
+        );
+        assert_eq!(
+            said,
+            "CAP-217 filed: concurrent verifications overwrite each other's build"
+        );
+        assert_eq!(chips, vec!["CAP-217", "found in HRB-3", "feedback"]);
+    }
+
+    #[test]
+    fn prose_with_a_colon_or_a_single_field_stays_as_written() {
+        let one = "Done.\nnote: the build is green";
+        assert_eq!(machine_fields(one), (one.to_string(), Vec::new()));
+        let all = "task: CAP-1\nproject: feedback";
+        assert_eq!(machine_fields(all), (all.to_string(), Vec::new()));
     }
 }

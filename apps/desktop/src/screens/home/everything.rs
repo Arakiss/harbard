@@ -37,8 +37,14 @@ const CHIPS: usize = 12;
 #[derive(Clone, Debug, PartialEq)]
 enum Row {
     Day(SharedString),
-    /// A message, by its place in the read's `messages`.
-    Message(usize),
+    /// A message, by its place in the read's `messages`; `place` when its
+    /// channel differs from the message above (the channel line is drawn
+    /// once per run), `continued` when it carries on the burst above.
+    Message {
+        at: usize,
+        place: bool,
+        continued: bool,
+    },
     /// Above this line: said since the operator last looked here.
     New,
 }
@@ -336,6 +342,7 @@ impl Render for EverythingScreen {
         let newest_is_new =
             self.since > 0 && shown.first().is_some_and(|(_, m)| m.ts_ms > self.since);
         let mut marked = false;
+        let mut above: Option<&Message> = None;
         for (i, m) in &shown {
             if newest_is_new && !marked && m.ts_ms <= self.since {
                 rows.push(Row::New);
@@ -345,8 +352,20 @@ impl Render for EverythingScreen {
             if day.as_ref() != Some(&label) {
                 rows.push(Row::Day(label.clone()));
                 day = Some(label);
+                above = None;
             }
-            rows.push(Row::Message(*i));
+            if matches!(rows.last(), Some(Row::New)) {
+                above = None;
+            }
+            // Newest first: the message above is the newer one.
+            let place = above.is_none_or(|a| a.channels.first() != m.channels.first());
+            let continued = !place && above.is_some_and(|a| crate::chat::stream::same_burst(m, a));
+            rows.push(Row::Message {
+                at: *i,
+                place,
+                continued,
+            });
+            above = Some(m);
         }
         self.sync(rows);
 
@@ -394,12 +413,28 @@ impl Render for EverythingScreen {
                         .px(px(space::GUTTER))
                         .child(ui::pill_chat::day_pill(label.clone(), &theme))
                         .into_any_element(),
-                    Some(Row::Message(i)) => match shared.messages.get(*i) {
-                        Some(m) => div()
-                            .w_full()
-                            .children(where_line(m, &shared, &theme, cx))
-                            .child(chat::message_item(m, &shared, &opts, cx))
-                            .into_any_element(),
+                    Some(Row::Message {
+                        at,
+                        place,
+                        continued,
+                    }) => match shared.messages.get(*at) {
+                        Some(m) => {
+                            let burst;
+                            let opts: &MessageOpts = if *continued {
+                                burst = MessageOpts {
+                                    continued: true,
+                                    ..(*opts).clone()
+                                };
+                                &burst
+                            } else {
+                                &opts
+                            };
+                            div()
+                                .w_full()
+                                .when(*place, |d| d.children(where_line(m, &shared, &theme, cx)))
+                                .child(chat::message_item(m, &shared, opts, cx))
+                                .into_any_element()
+                        }
                         None => div().into_any_element(),
                     },
                     None => div().into_any_element(),
