@@ -4864,6 +4864,9 @@ fn cmd_doctor(store: &Store, common: &Common) -> i32 {
             obj.insert("serve".into(), serve.json);
             obj.insert("rm_guard".into(), rm_guard.json);
             obj.insert("update".into(), update::doctor_json(store));
+            if let Some(app) = update::app_check(store) {
+                obj.insert("app".into(), app.json);
+            }
             obj.insert("archive".into(), archive::doctor_json(store));
         }
         serde_json::to_string_pretty(&body).unwrap_or_else(|_| "{}".to_string())
@@ -4880,6 +4883,10 @@ fn cmd_doctor(store: &Store, common: &Common) -> i32 {
         text.push('\n');
         text.push_str(&update::doctor_text(store));
         text.push('\n');
+        if let Some(app) = update::app_check(store) {
+            text.push_str(&app.text);
+            text.push('\n');
+        }
         text.push_str(&archive::doctor_text(store));
         text.push('\n');
         text.push_str(&install::health_text(&hooks));
