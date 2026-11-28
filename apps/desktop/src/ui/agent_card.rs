@@ -964,9 +964,13 @@ impl Render for AgentCard {
                         .whitespace_nowrap()
                         .text_size(px(look::BODY))
                         .line_height(px(look::BODY_LEADING))
+                        // The words give way, ending in an ellipsis; the
+                        // time beside them always stays whole.
                         .child(
                             div()
-                                .flex_none()
+                                .min_w_0()
+                                .overflow_hidden()
+                                .text_ellipsis()
                                 .font_weight(weight::STRONG)
                                 .text_color(theme.c("ink"))
                                 .child(words),
