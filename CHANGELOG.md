@@ -4,6 +4,10 @@ Harbard is alpha. Interfaces and the on-disk store may still change between rele
 
 ## Unreleased
 
+### Changed
+
+- Pushing a release tag publishes the release by itself: the workflow builds and signs the binaries, then sets the title from the tag and the notes from this changelog. `just release` no longer waits on GitHub or polls it.
+
 ## 0.3.0-alpha.17 — 2026-11-28
 
 ### Added

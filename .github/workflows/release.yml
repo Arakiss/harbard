@@ -1,7 +1,11 @@
 name: release
 
-# Manual: `just release` starts it for a tag that passed the gate.
+# A pushed v* tag starts it: `just release` pushes the tag once the gate
+# passed. workflow_dispatch rebuilds an existing tag by hand.
 on:
+  push:
+    tags:
+      - "v*"
   workflow_dispatch:
     inputs:
       tag:
@@ -148,3 +152,42 @@ jobs:
         with:
           tag_name: ${{ needs.validate-tag.outputs.tag }}
           files: dist/harbard-${{ needs.validate-tag.outputs.tag }}.cdx.json
+
+  # Title, notes and the prerelease mark, so nothing has to wait on this run:
+  # the notes are the CHANGELOG section of the tag's version, the title is the
+  # annotated tag's subject (scripts/release.sh writes it).
+  notes:
+    name: notes
+    needs: [validate-tag, binaries, sbom]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - name: Title, notes and prerelease
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.validate-tag.outputs.tag }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          version="${TAG#v}"
+          python3 - "$version" > notes.md <<'PY'
+          import sys
+          version = sys.argv[1]
+          text = open("CHANGELOG.md").read()
+          start = text.find(f"\n## {version} ")
+          if start < 0:
+              sys.exit(f"CHANGELOG.md has no section for {version}")
+          start = text.index("\n", start + 1) + 1
+          end = text.find("\n## ", start)
+          print(text[start:end if end >= 0 else None].strip())
+          PY
+          object="$(gh api "repos/${GITHUB_REPOSITORY}/git/ref/tags/${TAG}" --jq '.object.sha')"
+          title="$(gh api "repos/${GITHUB_REPOSITORY}/git/tags/${object}" --jq '.message' 2>/dev/null | head -1 || true)"
+          [[ -n "${title}" && "${title}" != "${TAG}" ]] || title="Harbard ${TAG}"
+          prerelease="--prerelease=false"
+          [[ "${version}" == *-* ]] && prerelease="--prerelease"
+          gh release edit "${TAG}" --repo "${GITHUB_REPOSITORY}" --title "${title}" --notes-file notes.md "${prerelease}"

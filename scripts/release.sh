@@ -74,21 +74,15 @@ just ci
 
 git add CHANGELOG.md Cargo.toml Cargo.lock apps/desktop/Cargo.toml apps/desktop/Cargo.lock
 git commit -q -m "chore: release $NEW"
-git tag -a "$TAG" -m "$TAG"
+# The annotated tag's subject is the release title the workflow sets.
+git tag -a "$TAG" -m "Harbard $TAG${TITLE:+ — $TITLE}"
 say "pushing main and $TAG"
 git push --atomic origin HEAD:main "$TAG"
 
-# Binaries, checksums, signatures and the SBOM come from the release workflow.
-say "building the signed binaries on GitHub"
-RUN_URL="$(gh workflow run release.yml --ref "$TAG" -f "tag=$TAG" 2>&1 | grep -Eo 'https://[^ ]+/actions/runs/[0-9]+' | tail -1)"
-[[ -n "$RUN_URL" ]] || die "could not read the release run id; see gh run list --workflow release.yml"
-RUN_ID="${RUN_URL##*/}"
-gh run watch "$RUN_ID" --exit-status --interval 20 >/dev/null || die "release run failed: $RUN_URL"
-
-PRERELEASE="--prerelease=false"
-[[ "$NEW" == *-* ]] && PRERELEASE="--prerelease"
-gh release edit "$TAG" --title "Harbard $TAG${TITLE:+ — $TITLE}" --notes-file "$NOTES" "$PRERELEASE" >/dev/null
-say "published $(gh release view "$TAG" --json url --jq .url)"
+# The pushed tag starts the release workflow: binaries, checksums,
+# signatures, the SBOM, then the title, the notes (the changelog section
+# above) and the prerelease mark. Nothing here waits on it or polls GitHub.
+say "the release workflow publishes $TAG from the pushed tag; see the repository's Actions tab"
 
 if [[ "${HARBARD_RELEASE_INSTALL:-1}" == "1" ]]; then
   # The installed app is built from the primary checkout, so that is where
