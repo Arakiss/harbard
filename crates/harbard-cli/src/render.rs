@@ -84,7 +84,12 @@ pub fn ls(
         return String::new();
     }
     let mut out = String::new();
-    for s in sessions {
+    for (s, depth) in nest_under_parents(sessions) {
+        let indent = if depth == 0 {
+            String::new()
+        } else {
+            format!("{}└ ", "  ".repeat(depth - 1))
+        };
         let where_ = s.repo.as_deref().unwrap_or(&s.cwd);
         let branch = s
             .branch
@@ -98,7 +103,8 @@ pub fn ls(
             .unwrap_or_default();
         let age = clock::relative(now_ms, s.last_signal_ms);
         out.push_str(&format!(
-            "{:<6} {:<11} {} {}{}{}  · {}\n",
+            "{}{:<6} {:<11} {} {}{}{}  · {}\n",
+            indent,
             s.activity_label(),
             s.harness,
             s.session,
@@ -109,6 +115,47 @@ pub fn ls(
         ));
     }
     out.trim_end().to_string()
+}
+
+/// Sessions in `ls` order, each child right under its parent with its depth.
+///
+/// A harness that runs subagents in one process (Antigravity, Codex) fires a
+/// session per subagent; listed flat they read as that many independent
+/// sessions, and a lead with fifteen helpers looked like a crowded room. A
+/// session whose parent is not in the list stays a root, so filtering never
+/// hides a row. Roots keep their order; children keep theirs under the parent.
+fn nest_under_parents(sessions: &[SessionView]) -> Vec<(&SessionView, usize)> {
+    use std::collections::{HashMap, HashSet};
+    let present: HashSet<&str> = sessions.iter().map(|s| s.session.as_str()).collect();
+    let mut children: HashMap<&str, Vec<&SessionView>> = HashMap::new();
+    let mut roots = Vec::new();
+    for s in sessions {
+        match s.parent.as_deref() {
+            Some(parent) if parent != s.session && present.contains(parent) => {
+                children.entry(parent).or_default().push(s);
+            }
+            _ => roots.push(s),
+        }
+    }
+    let mut out = Vec::with_capacity(sessions.len());
+    let mut placed: HashSet<&str> = HashSet::new();
+    let mut stack: Vec<(&SessionView, usize)> = roots.into_iter().rev().map(|s| (s, 0)).collect();
+    while let Some((s, depth)) = stack.pop() {
+        if !placed.insert(s.session.as_str()) {
+            continue;
+        }
+        out.push((s, depth));
+        if let Some(kids) = children.get(s.session.as_str()) {
+            stack.extend(kids.iter().rev().map(|k| (*k, depth + 1)));
+        }
+    }
+    // A parent cycle has no root; list what it left out rather than drop it.
+    for s in sessions {
+        if !placed.contains(s.session.as_str()) {
+            out.push((s, 0));
+        }
+    }
+    out
 }
 
 /// Render `inbox`: the delivered notes plus a total/returned disclosure, or JSON.

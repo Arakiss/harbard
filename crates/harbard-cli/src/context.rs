@@ -132,7 +132,14 @@ impl Context {
                     stable_session.unwrap_or_else(|| format!("{host}-{}", std::process::id()));
                 // Heal orphans: a manual verb inside a Codex child has
                 // CODEX_THREAD_ID = child id with no agent_id on stdin.
-                let healed = codex_parent_of(&session);
+                // Antigravity sends no parent at all: each subagent fires the
+                // hooks under its own conversation id, so its parent comes
+                // from Antigravity's own conversation index.
+                let healed = if harness == "antigravity" {
+                    antigravity_parent_of(&session)
+                } else {
+                    codex_parent_of(&session)
+                };
                 let herd = healed.is_some();
                 (session, session_is_stable, healed, herd)
             };
@@ -173,7 +180,12 @@ impl Context {
             });
 
         let nickname = if matches!(role, harbard_core::Role::Herd) {
-            codex_nickname(&session).or_else(|| agent_type.map(|t| t.to_ascii_lowercase()))
+            if harness == "antigravity" {
+                antigravity_agent_name(&session)
+            } else {
+                codex_nickname(&session)
+            }
+            .or_else(|| agent_type.map(|t| t.to_ascii_lowercase()))
         } else {
             None
         };
@@ -231,6 +243,47 @@ pub fn codex_nickname(session: &str) -> Option<String> {
         &format!(
             "SELECT agent_nickname FROM threads WHERE id = '{}' AND agent_nickname IS NOT NULL AND agent_nickname != '';",
             sql_escape(session)
+        ),
+    )
+}
+
+/// Antigravity's conversation index: `ANTIGRAVITY_APP_DATA_DIR` when it is
+/// a path, else `~/.gemini/<that name>`, else `~/.gemini/antigravity-cli`.
+/// Antigravity records the data directory by name (`antigravity-cli`), so a
+/// bare name is read as a folder under `~/.gemini`.
+fn antigravity_index_db() -> Option<PathBuf> {
+    let home = std::env::var_os("HOME").map(PathBuf::from)?;
+    let dir = match env_nonempty("ANTIGRAVITY_APP_DATA_DIR") {
+        Some(value) if Path::new(&value).is_absolute() => PathBuf::from(value),
+        Some(name) if !name.contains('/') => home.join(".gemini").join(name),
+        _ => home.join(".gemini").join("antigravity-cli"),
+    };
+    let db = dir.join("conversation_summaries.db");
+    if db.is_file() { Some(db) } else { None }
+}
+
+/// Best-effort: the conversation that spawned this Antigravity subagent.
+/// Top-level conversations store an empty parent, which reads as none.
+fn antigravity_parent_of(conversation: &str) -> Option<String> {
+    let db = antigravity_index_db()?;
+    sqlite_scalar(
+        &db,
+        &format!(
+            "SELECT parent_conversation_id FROM conversation_summaries WHERE conversation_id = '{}' AND parent_conversation_id != '';",
+            sql_escape(conversation)
+        ),
+    )
+}
+
+/// Best-effort: the agent name Antigravity gave a subagent (`verifier`,
+/// `monitor`, …).
+fn antigravity_agent_name(conversation: &str) -> Option<String> {
+    let db = antigravity_index_db()?;
+    sqlite_scalar(
+        &db,
+        &format!(
+            "SELECT agent_name FROM conversation_summaries WHERE conversation_id = '{}' AND agent_name != '';",
+            sql_escape(conversation)
         ),
     )
 }

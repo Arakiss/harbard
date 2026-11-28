@@ -223,3 +223,105 @@ fn ls_and_brief_distinguish_a_quiet_running_process_from_recent_activity() {
     assert_eq!(quiet["liveness"], "stale");
     assert_ne!(quiet["idle"], true);
 }
+
+/// A hello as a harness writes it, with an optional parent.
+fn hello_line(home: &Home, session: &str, parent: Option<&str>, ms: u64) {
+    fs::create_dir_all(home.0.join("events")).unwrap();
+    let ts = rfc3339_utc(ms);
+    let date = ts[..10].replace('-', "");
+    let role = if parent.is_some() { "herd" } else { "main" };
+    let event = json!({
+        "v": 1, "id": ulid::Ulid::from_parts(ms, 0).to_string(), "ts": ts,
+        "event": "hello", "session": session, "harness": "antigravity",
+        "host": "test-host", "cwd": home.0, "repo": home.0,
+        "branch": "main", "role": role, "parent": parent, "text": ""
+    });
+    let mut file = OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(home.0.join("events").join(format!("events-{date}.jsonl")))
+        .unwrap();
+    writeln!(file, "{event}").unwrap();
+}
+
+#[test]
+fn ls_lists_each_subagent_under_its_parent() {
+    let home = Home::new();
+    let now = now_ms();
+    hello_line(&home, "lead-a", None, now - 5_000);
+    hello_line(&home, "other-lead", None, now - 4_000);
+    hello_line(&home, "helper-a1", Some("lead-a"), now - 3_000);
+    hello_line(&home, "helper-a2", Some("lead-a"), now - 2_000);
+    hello_line(&home, "orphan", Some("gone-lead"), now - 1_000);
+    let out = home.run(&["ls"]);
+    let text = String::from_utf8_lossy(&out.stdout);
+    let rows: Vec<&str> = text.lines().collect();
+    let at = |id: &str| rows.iter().position(|r| r.contains(id)).unwrap();
+    assert!(at("lead-a") < at("helper-a1"), "{text}");
+    assert_eq!(at("helper-a1") + 1, at("helper-a2"), "{text}");
+    assert!(rows[at("helper-a1")].starts_with("└ "), "{text}");
+    assert!(rows[at("helper-a2")].starts_with("└ "), "{text}");
+    assert!(
+        !rows[at("orphan")].starts_with("└ "),
+        "a parent outside the list leaves the row a root: {text}"
+    );
+    assert!(!rows[at("other-lead")].starts_with("└ "), "{text}");
+}
+
+/// Antigravity runs its subagents in the lead's process and sends no parent
+/// in the hook; the parent comes from its own conversation index.
+#[test]
+fn an_antigravity_subagent_takes_its_parent_from_the_conversation_index() {
+    let home = Home::new();
+    let user = home.0.join("user");
+    let data = user.join(".gemini").join("antigravity-cli");
+    fs::create_dir_all(&data).unwrap();
+    let db = data.join("conversation_summaries.db");
+    let made = Command::new("sqlite3")
+        .arg(&db)
+        .arg(
+            "CREATE TABLE conversation_summaries (conversation_id text PRIMARY KEY, \
+             parent_conversation_id text NOT NULL DEFAULT '', agent_name text NOT NULL DEFAULT ''); \
+             INSERT INTO conversation_summaries VALUES ('lead-conv', '', ''); \
+             INSERT INTO conversation_summaries VALUES ('helper-conv', 'lead-conv', 'verifier');",
+        )
+        .status()
+        .unwrap();
+    assert!(made.success());
+    let hook = |conversation: &str| {
+        let mut child = Command::new(env!("CARGO_BIN_EXE_harbard"))
+            .env_clear()
+            .env("HOME", &user)
+            .args([
+                "hello",
+                "--hook",
+                "antigravity",
+                "--home",
+                home.0.to_str().unwrap(),
+            ])
+            .stdin(std::process::Stdio::piped())
+            .stdout(std::process::Stdio::piped())
+            .stderr(std::process::Stdio::piped())
+            .spawn()
+            .unwrap();
+        let payload = json!({
+            "hookEventName": "SessionStart",
+            "conversationId": conversation,
+            "cwd": home.0,
+        });
+        child
+            .stdin
+            .take()
+            .unwrap()
+            .write_all(payload.to_string().as_bytes())
+            .unwrap();
+        assert!(child.wait_with_output().unwrap().status.success());
+    };
+    hook("lead-conv");
+    hook("helper-conv");
+    let rows = home.ls(false);
+    let row = |id: &str| rows.iter().find(|r| r["session"] == id).unwrap().clone();
+    assert_eq!(row("helper-conv")["parent"], "lead-conv");
+    assert_eq!(row("helper-conv")["role"], "herd");
+    assert!(row("lead-conv")["parent"].is_null());
+}
