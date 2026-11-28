@@ -4,6 +4,8 @@ Harbard is alpha. Interfaces and the on-disk store may still change between rele
 
 ## Unreleased
 
+## 0.3.0-alpha.17 — 2026-11-28
+
 ### Added
 
 - A lobby on the way in. At session start a session reads who else works in its checkout, what each one said it is doing and how long ago, whether a warning would wake it, whom it waits on and how many subagents it runs, plus how many sessions work elsewhere. A session alone on the bus hears nothing extra.
