@@ -6,6 +6,7 @@
   "toolStripDescription": "La vista panorámica de estado: lo que te necesita, los robots y las entregas del día.",
   "toolHistoryTitle": "Historial",
   "toolHistoryDescription": "Las sesiones y los agentes del último mes, por días, con cómo terminó cada uno.",
+  "toolRetroDescription": "Las reglas que sugieren los errores de la semana, para quedártelas o no.",
   "toolSetupTitle": "Configurar harbard",
   "toolSetupDescription": "Conecta Claude Code, Codex y Cursor para que sus sesiones entren en harbard.",
   "passwordNotice": "harbard nunca te pide contraseñas. Si una ventana te pide una y no la has provocado tú, cancélala.",

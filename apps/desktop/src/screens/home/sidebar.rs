@@ -533,7 +533,32 @@ const IDLE_TIMER: f32 = 56.;
 /// `AgentRow`: the robot, the name with where it works, what it is doing
 /// (44 px, a 28 px robot). One with nothing to do takes a single 28 px
 /// line: a 20 px robot, the name and the time.
-fn agent_row(a: &Agent, idle: bool, ink: Ink, cx: &App) -> AnyElement {
+/// A session's state as the Lobby and the agent card say it (HRB-14): a dot
+/// and one word, in place of how long it has run.
+fn state_tag(state: crate::derive::state::State, ink: Ink, cx: &App) -> AnyElement {
+    let dot = cx.global::<Theme>().c(state.tone());
+    div()
+        .flex()
+        .flex_none()
+        .items_center()
+        .gap(px(space::XS))
+        .child(div().size(px(7.)).rounded_full().bg(dot))
+        .child(ui::text(
+            state.word(cx),
+            size::SMALL,
+            weight::REGULAR,
+            ink.ink2,
+        ))
+        .into_any_element()
+}
+
+fn agent_row(
+    a: &Agent,
+    idle: bool,
+    state: Option<crate::derive::state::State>,
+    ink: Ink,
+    cx: &App,
+) -> AnyElement {
     let key = a.key.clone();
     let avatar = if idle {
         avatar_size::STACK
@@ -553,7 +578,10 @@ fn agent_row(a: &Agent, idle: bool, ink: Ink, cx: &App) -> AnyElement {
             .items_center()
             .gap(px(space::MD))
             .child(div().flex().flex_1().min_w_0().child(name))
-            .child(status.time_only())
+            .child(match state {
+                Some(state) => state_tag(state, ink, cx),
+                None => status.time_only().into_any_element(),
+            })
     } else {
         div()
             .flex()
@@ -871,7 +899,12 @@ impl Render for Sidebar {
             );
             for a in &groups.sessions {
                 let s = as_session(a);
-                list.push(agent_row(&s, idle(a), ink, cx));
+                let state = view
+                    .lobby
+                    .iter()
+                    .find(|l| l.key == a.key)
+                    .map(|l| crate::derive::state::State::of(l.reach.as_deref(), &l.presence));
+                list.push(agent_row(&s, idle(a), state, ink, cx));
             }
         }
 
@@ -938,7 +971,7 @@ impl Render for Sidebar {
                 list.push(el.into_any_element());
             }
             for a in &agents {
-                list.push(agent_row(a, idle(a), ink, cx));
+                list.push(agent_row(a, idle(a), None, ink, cx));
             }
             if !groups.rest.is_empty() && query.is_empty() {
                 let label = if self.see_all {
@@ -976,7 +1009,7 @@ impl Render for Sidebar {
                 ));
                 if self.inactive {
                     for a in &groups.inactive {
-                        list.push(agent_row(a, idle(a), ink, cx));
+                        list.push(agent_row(a, idle(a), None, ink, cx));
                     }
                 }
             }
@@ -1000,7 +1033,7 @@ impl Render for Sidebar {
             ));
             if self.temporary {
                 for a in &temporary {
-                    list.push(agent_row(a, idle(a), ink, cx));
+                    list.push(agent_row(a, idle(a), None, ink, cx));
                 }
             }
         }
@@ -1156,7 +1189,7 @@ impl Sidebar {
             .border_color(ink.line);
         if open {
             type Go = fn(&mut Window, &mut App);
-            let tools: [(&str, &str, SharedString, SharedString, Go); 3] = [
+            let tools: [(&str, &str, SharedString, SharedString, Go); 4] = [
                 (
                     "strip",
                     "monitor-play",
@@ -1178,6 +1211,14 @@ impl Sidebar {
                             cx,
                         )
                     },
+                ),
+                // Retro lived as a band inside Activity (UI audit F11).
+                (
+                    "retro",
+                    "lightbulb",
+                    "Retro".into(),
+                    t(cx, "workspace.toolRetroDescription"),
+                    |_, cx| nav::navigate(Route::Retro, cx),
                 ),
                 (
                     "setup",

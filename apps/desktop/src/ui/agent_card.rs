@@ -851,7 +851,18 @@ impl Render for AgentCard {
             .map(|s| s.progress.clone())
             .or_else(|| agent.progress.clone());
         let model = card_model(&agent, cx);
-        let (presence_text, presence_tone) = model.presence.clone();
+        // The state every screen shows (HRB-14), when the Lobby knows this
+        // session; else the card's own reading of its activity.
+        let shared = crate::desk::Desk::get(cx)
+            .read(cx)
+            .view
+            .as_ref()
+            .and_then(|v| v.lobby.iter().find(|l| l.key == agent.key).cloned())
+            .map(|l| crate::derive::state::State::of(l.reach.as_deref(), &l.presence));
+        let (presence_text, presence_tone) = match shared {
+            Some(state) => (state.word(cx), state.tone()),
+            None => model.presence.clone(),
+        };
         // A bare session's label is "session:" with nothing after it: no role to show.
         let role = model.role.clone().filter(|r| !r.trim_end().ends_with(':'));
         let still = crate::robot::clock::reduced(cx);

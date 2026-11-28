@@ -6,6 +6,7 @@
   "toolStripDescription": "The wide status strip view: what needs you, the robots and the day's deliveries.",
   "toolHistoryTitle": "History",
   "toolHistoryDescription": "The last month's sessions and agents, by day, with how each one ended.",
+  "toolRetroDescription": "The rules this week's mistakes suggest, to keep or drop.",
   "toolSetupTitle": "Set up harbard",
   "toolSetupDescription": "Connect Claude Code, Codex and Cursor so their sessions show up in harbard.",
   "passwordNotice": "harbard never asks you for a password. If a window asks for one and you didn't trigger it, cancel it.",

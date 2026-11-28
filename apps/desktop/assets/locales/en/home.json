@@ -32,7 +32,7 @@
   "filterAgents": "Filter agents",
   "noAgentMatches": "No agent matches “{query}”.",
   "noAgentsRecently": "No agents in the last 24 h.",
-  "noAgentsWorking": "Nobody is working right now.",
+  "noAgentsWorking": "No team agent is running.",
   "seeLess": "See less",
   "seeAll": "See all ({count})",
   "inactiveCount": "Inactive ({count})",

@@ -11,6 +11,7 @@ pub mod messages;
 pub mod pairing;
 pub mod profile;
 pub mod rooms;
+pub mod state;
 pub mod themes;
 pub mod update;
 pub mod work_items;

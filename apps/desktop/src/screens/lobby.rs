@@ -12,7 +12,7 @@ use super::rooms::RoomFeed;
 use super::secondary::{self as kit, search_frame, sync_list, width_probe};
 use crate::chat::{ComposeTarget, Composer, ComposerState};
 use crate::derive::lobby::{
-    Group, LOBBY, counts, filter, groups, harness_name, lineup, lobby_channel, presence_word,
+    Group, LOBBY, counts, filter, groups, harness_name, lineup, lobby_channel,
 };
 use crate::derive::rooms::room_composer_notice;
 use crate::desk::Desk;
@@ -732,7 +732,9 @@ impl LobbyScreen {
                 }))
                 .into_any_element(),
         };
-        let seen = if e.presence == "live" {
+        let state = crate::derive::state::State::of(e.reach.as_deref(), &e.presence);
+        // Working now: when it arrived; otherwise when it was last seen.
+        let seen = if e.presence == "live" || state == crate::derive::state::State::Working {
             tv(
                 cx,
                 "rooms.lobbyFirstSeen",
@@ -746,14 +748,8 @@ impl LobbyScreen {
             )
         };
 
-        // Whether a message reaches it now, whom it waits on, its helpers.
+        // Whom it waits on and its helpers; its state is the pill's.
         let status: Vec<SharedString> = [
-            e.reach.as_deref().and_then(|r| match r {
-                "working" => Some(t(cx, "rooms.reachWorking")),
-                "wakeable" => Some(t(cx, "rooms.reachWakeable")),
-                "asleep" => Some(t(cx, "rooms.reachAsleep")),
-                _ => None,
-            }),
             e.waits_on
                 .as_deref()
                 .map(|who| tv(cx, "rooms.lobbyWaitsOn", &[("who", who)])),
@@ -788,11 +784,7 @@ impl LobbyScreen {
             .px(px(space::LG))
             .rounded_t(px(CARD_RADIUS - 1.))
             .bg(tile)
-            .child(presence_pill(
-                presence_word(&e.presence, cx),
-                pill_dot(&e.presence),
-                theme,
-            ));
+            .child(presence_pill(state.word(cx), state.dot(), theme));
         let face = div()
             .absolute()
             .top(px(PORTRAIT_TOP + hello.dy))

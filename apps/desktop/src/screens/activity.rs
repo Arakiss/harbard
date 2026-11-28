@@ -409,9 +409,10 @@ impl Render for ActivityScreen {
         .flex_1()
         .min_h_0();
 
+        // "All" became Everything (UI audit F10): Activity is what needs
+        // the operator and their threads; the link below goes to the rest.
         let tabs = [
             ("needs", "activity.tabNeedsYou"),
-            ("todo", "activity.tabAll"),
             ("threads", "activity.tabThreads"),
         ];
         let pane = parts::list_pane(&theme)
@@ -472,9 +473,6 @@ impl Render for ActivityScreen {
                         )
                     }),
             )
-            .when(self.retro > 0, |d| {
-                d.child(retro_card(self.retro, &theme, cx))
-            })
             .children(crate::ui::feedback::dock_feedback(now, cx))
             .child(
                 div()
@@ -518,7 +516,21 @@ impl Render for ActivityScreen {
                             this.cursor = None;
                             go(id, None, cx)
                         }))
-                    })),
+                    }))
+                    .child(
+                        div()
+                            .id("hb-see-everything")
+                            .ml_auto()
+                            .flex()
+                            .items_center()
+                            .h_full()
+                            .cursor_pointer()
+                            .text_size(px(size::SMALL))
+                            .text_color(theme.c("ink-3"))
+                            .hover(|s| s.underline())
+                            .child(t(cx, "activity.seeEverything"))
+                            .on_click(|_, _, cx| nav::navigate(Route::Everything, cx)),
+                    ),
             )
             .child(if count == 0 {
                 let (title, hint) = match tab.as_str() {
@@ -1371,6 +1383,53 @@ impl ActivityScreen {
                 .child(who_row)
                 .child(self.composer.clone())
                 .when(!has_actions && !resolve.is_empty(), |d| {
+                    d.child(actions_row().children(resolve).children(not_needed))
+                });
+        } else if let (None, Some(channel)) =
+            (agent, message.and_then(|m| m.channels.first().cloned()))
+        {
+            // A note between sessions has no one agent to answer it here;
+            // its channel reaches every session working there, its author
+            // among them (UI audit F9: this used to end in "no agent").
+            let go = channel.clone();
+            let button = parts::btn(
+                "hb-answer-in-channel",
+                tv(cx, "activity.answerInChannel", &[("channel", &channel)]),
+                true,
+                false,
+                theme,
+            )
+            .on_click(move |_, _, cx| {
+                nav::navigate(
+                    Route::Home {
+                        channel: Some(go.clone()),
+                        thread: None,
+                        item: None,
+                    },
+                    cx,
+                )
+            });
+            out = out
+                .child(
+                    div()
+                        .flex()
+                        .flex_col()
+                        .items_start()
+                        .gap(px(space::MD))
+                        .p(px(space::LG))
+                        .border_1()
+                        .border_color(theme.c("line-strong"))
+                        .rounded(px(radius::MD))
+                        .bg(theme.c("surface-2"))
+                        .child(ui::text(
+                            tv(cx, "activity.betweenSessions", &[("channel", &channel)]),
+                            size::SMALL,
+                            weight::REGULAR,
+                            theme.c("ink-2"),
+                        ))
+                        .child(button),
+                )
+                .when(!resolve.is_empty() || not_needed.is_some(), |d| {
                     d.child(actions_row().children(resolve).children(not_needed))
                 });
         } else {

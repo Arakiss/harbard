@@ -695,11 +695,23 @@ impl DirectsScreen {
                 format!("{}: {}", operator_name(&m.author, cx), m.text).into()
             }
             Some(m) => format!("{}: {}", m.author, m.text).into(),
-            None => a
-                .description
-                .clone()
-                .map(Into::into)
-                .unwrap_or_else(|| presence_text(&a.presence, cx)),
+            // Nothing said yet: the state every screen shows (HRB-14), which
+            // says whether it waits for you; "waiting" alone said neither.
+            None => match Desk::get(cx)
+                .read(cx)
+                .view
+                .as_ref()
+                .and_then(|v| v.lobby.iter().find(|l| l.key == key).cloned())
+            {
+                Some(l) => {
+                    crate::derive::state::State::of(l.reach.as_deref(), &l.presence).word(cx)
+                }
+                None => a
+                    .description
+                    .clone()
+                    .map(Into::into)
+                    .unwrap_or_else(|| presence_text(&a.presence, cx)),
+            },
         };
         let state = RowState {
             active: active == Some(key.as_str()),

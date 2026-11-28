@@ -19,10 +19,13 @@ pub enum Group {
 }
 
 impl Group {
-    pub fn of(presence: &str) -> Group {
-        match presence {
-            "live" => Group::Here,
-            "ended" => Group::Gone,
+    /// Working now, around (waiting, listening, idle) or gone, by the one
+    /// state every screen shows ([`crate::derive::state::State`]).
+    pub fn of(e: &LobbyEntry) -> Group {
+        use crate::derive::state::State;
+        match State::of(e.reach.as_deref(), &e.presence) {
+            State::Working => Group::Here,
+            State::Gone => Group::Gone,
             _ => Group::Around,
         }
     }
@@ -55,7 +58,7 @@ pub fn groups<'a>(entries: &[&'a LobbyEntry]) -> Vec<(Group, Vec<&'a LobbyEntry>
                 entries
                     .iter()
                     .copied()
-                    .filter(|e| Group::of(&e.presence) == g)
+                    .filter(|e| Group::of(e) == g)
                     .collect::<Vec<_>>(),
             )
         })
@@ -67,7 +70,7 @@ pub fn groups<'a>(entries: &[&'a LobbyEntry]) -> Vec<(Group, Vec<&'a LobbyEntry>
 pub fn counts(entries: &[LobbyEntry]) -> (usize, usize, usize) {
     let mut out = (0, 0, 0);
     for e in entries {
-        match Group::of(&e.presence) {
+        match Group::of(e) {
             Group::Here => out.0 += 1,
             Group::Around => out.1 += 1,
             Group::Gone => out.2 += 1,
