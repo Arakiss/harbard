@@ -4,6 +4,8 @@ Harbard is alpha. Interfaces and the on-disk store may still change between rele
 
 ## Unreleased
 
+## 0.3.0-alpha.18 — 2026-11-28
+
 ### Added
 
 - `harbard lobby` prints the room at any moment: the sessions of this checkout with what each works on, whether a warning wakes it, whom it waits on and its subagents, and how many work elsewhere. `--json` gives the same rows as data.
