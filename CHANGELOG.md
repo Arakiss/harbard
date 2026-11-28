@@ -4,8 +4,15 @@ Harbard is alpha. Interfaces and the on-disk store may still change between rele
 
 ## Unreleased
 
+### Added
+
+- `harbard lobby` prints the room at any moment: the sessions of this checkout with what each works on, whether a warning wakes it, whom it waits on and its subagents, and how many work elsewhere. `--json` gives the same rows as data.
+- `harbard doctor` says whether the installed app is current: it reads the newest install receipt and counts the commits on the update channel that change the app or its crates since that build. An app whose version matches the CLI but predates a change (on 2026-11-27 it called every Antigravity session "Other harness") now reads as stale, with `just update` to fix it.
+- `harbard serve` logs `slow_workspace` with the time spent on the team projection and on the view whenever a workspace answer takes two seconds or more, so a slow first answer names its phase.
+
 ### Fixed
 
+- A subagent first seen before its parent could be read (an Antigravity helper from an older harbard, say) is nested under its lead at its next hook, instead of staying a top-level session in `ls` and the Lobby.
 - The agent card's Now line ends a long description with an ellipsis and keeps its elapsed time, instead of cutting the words at the card's edge and losing the time.
 
 ### Changed
