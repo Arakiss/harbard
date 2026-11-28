@@ -682,6 +682,10 @@ pub struct AgentCard {
     poll: Entity<LivePoll>,
     /// The trigger it opened from, closed when an action is taken.
     host: Option<WeakEntity<CardHost>>,
+    /// The pointer is on Now: its "This isn't what it's doing" shows
+    /// (`.hb-fb-host`). Kept here and notified on this card, since a style
+    /// hover inside the card's deferred layer never repaints it (HRB-9).
+    now_hover: bool,
     _tick: Task<()>,
     _subs: Vec<Subscription>,
 }
@@ -697,6 +701,7 @@ impl AgentCard {
             key,
             poll,
             host: None,
+            now_hover: false,
             _tick: second_tick(window, cx),
             _subs: subs,
         }
@@ -1161,6 +1166,13 @@ impl Render for AgentCard {
             .child(head)
             .child(
                 section(t(cx, "agents.now"), &theme)
+                    .id("hb-card-now")
+                    .on_hover(cx.listener(|this, on: &bool, _, cx| {
+                        if this.now_hover != *on {
+                            this.now_hover = *on;
+                            cx.notify();
+                        }
+                    }))
                     .child(now_line)
                     .children(
                         (!agent.activity.state.is_empty())
@@ -1176,7 +1188,12 @@ impl Render for AgentCard {
                                     cx,
                                 )
                             })
-                            .flatten(),
+                            .flatten()
+                            // Its place is kept, so the card does not jump.
+                            .map(|row| {
+                                let shown = self.now_hover;
+                                div().when(!shown, |d| d.invisible()).child(row)
+                            }),
                     ),
             )
             .child(section(t(cx, "agents.lastSteps"), &theme).child(steps_el))
