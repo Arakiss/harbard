@@ -1,6 +1,6 @@
 [package]
 name = "harbard-app"
-version = "0.3.0-alpha.20"
+version = "0.3.0-alpha.21"
 edition = "2024"
 license = "MIT"
 publish = false

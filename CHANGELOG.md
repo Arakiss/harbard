@@ -4,6 +4,8 @@ Harbard is alpha. Interfaces and the on-disk store may still change between rele
 
 ## Unreleased
 
+## 0.3.0-alpha.21 — 2026-11-29
+
 ### Fixed
 
 - A workspace view no longer hangs on one checkout's git files. Each newly installed app was signed ad hoc, so macOS took it for a new program and asked again for access to files on an external volume; until someone answered, its read of a checkout's `.git/config` there waited, and the app, and serve behind it, stayed on "Reading channels and agents…". A read of a checkout's git files now waits at most 250 ms, then places the repository without them.
