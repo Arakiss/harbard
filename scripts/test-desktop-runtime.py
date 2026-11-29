@@ -22,6 +22,7 @@ SCRIPTS = (
     "scripts/retire-console.sh",
     "apps/desktop/scripts/install.sh",
     "apps/desktop/scripts/bundle.sh",
+    "apps/desktop/scripts/sign.sh",
     "apps/desktop/bundle/Info.plist",
 )
 CONSOLE_PLIST = "Library/LaunchAgents/com.harbard.console.plist"
@@ -62,7 +63,7 @@ class DesktopInstall(unittest.TestCase):
             "TEST_TARGET": str(self.target),
             "TEST_SRC": str(self.desktop / "src"),
         }
-        for key in ("CARGO_TARGET_DIR", "HARBARD_APP_BUNDLE", "HARBARD_BUILD_RECEIPT", "HARBARD_DESKTOP_SKIP_BUILD", "HARBARD_QUIT_APP"):
+        for key in ("CARGO_TARGET_DIR", "HARBARD_APP_BUNDLE", "HARBARD_BUILD_RECEIPT", "HARBARD_DESKTOP_SKIP_BUILD", "HARBARD_QUIT_APP", "HARBARD_HOME", "HARBARD_CODESIGN_IDENTITY"):
             self.env.pop(key, None)
         self.tool("cargo", "\n".join((
             "import json,os,sys,pathlib",
@@ -76,7 +77,7 @@ class DesktopInstall(unittest.TestCase):
             "    b=t/'release/harbard-app'; b.parent.mkdir(parents=True,exist_ok=True); b.write_bytes(b'new-signed-fixture'); b.chmod(0o755)",
             "else: sys.exit(64)",
         )))
-        self.tool("codesign", "import os,sys\nsys.exit(7 if os.environ.get('TEST_SIGN_FAIL') else 0)")
+        self.tool("codesign", "import os,sys\nopen(os.path.join(os.environ['TEST_BASE'],'codesign.log'),'a').write(' '.join(sys.argv[1:])+'\\n')\nsys.exit(7 if os.environ.get('TEST_SIGN_FAIL') else 0)")
         self.tool("ditto", "import os,sys,shutil\nif os.environ.get('TEST_COPY_FAIL') and sys.argv[2].startswith(os.environ['HARBARD_MIRROR_APP_DIR']): sys.exit(8)\nshutil.copytree(sys.argv[1],sys.argv[2],symlinks=True)")
         self.tool("mv", "import os,sys,pathlib,shutil\nif os.environ.get('TEST_SWAP_FAIL') and '.harbard-stage.' in sys.argv[1] and sys.argv[2] == os.environ['HARBARD_MIRROR_APP_DIR']+'/harbard.app': sys.exit(9)\nshutil.move(sys.argv[1],sys.argv[2])")
         self.tool("ps", "import os\nprint(os.environ.get('TEST_RUNNING',''))")
@@ -183,6 +184,15 @@ class DesktopInstall(unittest.TestCase):
         self.assert_old()
 
     # --- bundle.sh --------------------------------------------------------
+    def test_bundle_signs_with_the_clis_identity_so_permissions_outlive_updates(self):
+        (self.home / ".harbard").mkdir(parents=True, exist_ok=True)
+        (self.home / ".harbard/codesign-identity").write_text("Test Identity\n")
+        self.init_git()
+        result = self.run_script(self.desktop / "scripts/bundle.sh")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        log = (self.base / "codesign.log").read_text()
+        self.assertIn("--sign Test Identity", log)
+        self.assertNotIn("--sign - ", log)
 
     def test_bundle_lays_out_the_app_with_the_cargo_version(self):
         self.init_git()

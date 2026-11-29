@@ -72,7 +72,7 @@ watchdog-gate:
     bash scripts/test-launchagents.sh
 
 desktop-install-gate:
-    bash -n scripts/update-desktop.sh apps/desktop/scripts/install.sh apps/desktop/scripts/bundle.sh
+    bash -n scripts/update-desktop.sh apps/desktop/scripts/install.sh apps/desktop/scripts/bundle.sh apps/desktop/scripts/sign.sh
     PYTHONDONTWRITEBYTECODE=1 python3 scripts/test-desktop-runtime.py
 
 git-hooks-gate:
