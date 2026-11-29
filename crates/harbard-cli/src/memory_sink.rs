@@ -364,11 +364,19 @@ pub(crate) mod tests {
                 "garbage" => "echo 'not json'".to_string(),
                 "failing" => "echo 'disk full' >&2; exit 1".to_string(),
                 "flood" => "head -c 200000 /dev/zero".to_string(),
-                "orphan" => format!("sleep 60 & echo $! > '{}'; wait", dir.join("pid").display()),
+                "orphan" => "wait".to_string(),
                 _ => "sleep 60".to_string(),
             };
+            // The orphan starts, and says its pid, before anything that
+            // waits: under load the sink may not get past reading its
+            // record before the deadline cuts it (HRB-21).
+            let first = if mode == "orphan" {
+                format!("sleep 60 & echo $! > '{}'\n", dir.join("pid").display())
+            } else {
+                String::new()
+            };
             let script = format!(
-                "#!/bin/sh\ncat > '{}'\nenv > '{}'\n{body}\n",
+                "#!/bin/sh\n{first}cat > '{}'\nenv > '{}'\n{body}\n",
                 dir.join("record.json").display(),
                 dir.join("env.log").display(),
             );
