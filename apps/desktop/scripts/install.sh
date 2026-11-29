@@ -99,7 +99,7 @@ for dir in "${DIRS[@]}"; do
       mkdir -p "$stage/$APP_NAME/Contents/Resources"
       cp "$HARBARD_BUILD_RECEIPT" "$stage/$APP_NAME/Contents/Resources/harbard-build.json"
     fi
-    codesign --force --deep --sign - "$stage/$APP_NAME"
+    bash "$ROOT/scripts/sign.sh" "$stage/$APP_NAME"
   else
     ditto "${STAGES[0]}/$APP_NAME" "$stage/$APP_NAME"
   fi

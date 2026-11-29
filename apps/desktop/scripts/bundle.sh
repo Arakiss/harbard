@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Build the native app in release and assemble harbard.app, ad-hoc signed.
+# Build the native app in release and assemble harbard.app, signed by
+# scripts/sign.sh (the CLI's identity when there is one, else ad hoc).
 # Installs nothing: apps/desktop/scripts/install.sh does that.
 #
 #   apps/desktop/scripts/bundle.sh     progress on stderr, the bundle's path on stdout
@@ -77,7 +78,7 @@ plutil -lint -s "$STAGE/Contents/Info.plist" >&2 || die "Info.plist does not par
 printf 'APPL????' >"$STAGE/Contents/PkgInfo"
 cp "$APP_ROOT/bundle/icon.icns" "$APP_ROOT/bundle/Assets.car" "$STAGE/Contents/Resources/"
 cp "$RECEIPT" "$STAGE/Contents/Resources/harbard-build.json"
-codesign --force --deep --sign - "$STAGE" >&2
+bash "$APP_ROOT/scripts/sign.sh" "$STAGE"
 codesign --verify --deep --strict "$STAGE" >&2
 
 mkdir -p "$OUT"

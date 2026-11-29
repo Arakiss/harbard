@@ -467,6 +467,60 @@ pub fn read_facts(path: &str) -> RepoFacts {
     RepoFacts { root, owner }
 }
 
+/// How long a placement waits on one checkout's git files.
+const FACTS_WAIT: std::time::Duration = std::time::Duration::from_millis(250);
+
+/// [`read_facts`], waiting at most [`FACTS_WAIT`]. Opening a file can block
+/// with no end: on 2026-11-29 a newly installed app's open of a checkout's
+/// `.git/config` on an external volume waited on a macOS permission prompt
+/// nobody had answered, and every workspace view of the app and of serve
+/// hung behind it. A read that does not come back in time places the
+/// repository without its facts, and stays the one read of that path in
+/// flight: later calls do not start another until it ends, and the first
+/// call after it ends gets its answer.
+pub fn read_facts_bounded(path: &str) -> RepoFacts {
+    read_facts_within(path, FACTS_WAIT, read_facts)
+}
+
+type FactsSlot = std::sync::Arc<std::sync::OnceLock<RepoFacts>>;
+
+fn read_facts_within(
+    path: &str,
+    wait: std::time::Duration,
+    read: fn(&str) -> RepoFacts,
+) -> RepoFacts {
+    static IN_FLIGHT: std::sync::OnceLock<Mutex<HashMap<String, FactsSlot>>> =
+        std::sync::OnceLock::new();
+    let flights = IN_FLIGHT.get_or_init(Default::default);
+    let lock = || flights.lock().unwrap_or_else(|e| e.into_inner());
+    let pending = lock().get(path).cloned();
+    if let Some(slot) = pending {
+        return match slot.get() {
+            Some(facts) => {
+                lock().remove(path);
+                facts.clone()
+            }
+            None => RepoFacts::default(),
+        };
+    }
+    let slot: FactsSlot = Default::default();
+    lock().insert(path.to_string(), slot.clone());
+    let (done, arrived) = std::sync::mpsc::channel();
+    let (owned, filled) = (path.to_string(), slot.clone());
+    std::thread::spawn(move || {
+        let _ = filled.set(read(&owned));
+        let _ = done.send(());
+    });
+    let _ = arrived.recv_timeout(wait);
+    match slot.get() {
+        Some(facts) => {
+            lock().remove(path);
+            facts.clone()
+        }
+        None => RepoFacts::default(),
+    }
+}
+
 /// The `url` of `[remote "origin"]` in a git config file.
 pub fn origin_url(config: &str) -> Option<String> {
     let mut inside = false;
@@ -589,7 +643,7 @@ impl Placement {
         Placement {
             set: None,
             owners_only: false,
-            facts: Box::new(read_facts),
+            facts: Box::new(read_facts_bounded),
             memo: Mutex::new(HashMap::new()),
             hosts: HashMap::new(),
         }
@@ -602,13 +656,13 @@ impl Placement {
         match Workspaces::load(store) {
             Ok(Some(set)) => {
                 let hosts = device_hosts(&crate::device::DeviceRegistry::load(store), &set);
-                Self::with(Some(set), read_facts).with_device_hosts(hosts)
+                Self::with(Some(set), read_facts_bounded).with_device_hosts(hosts)
             }
-            Ok(None) => Self::with(None, read_facts),
+            Ok(None) => Self::with(None, read_facts_bounded),
             Err(_) => Placement {
                 set: None,
                 owners_only: true,
-                facts: Box::new(read_facts),
+                facts: Box::new(read_facts_bounded),
                 memo: Mutex::new(HashMap::new()),
                 hosts: HashMap::new(),
             },
@@ -1231,6 +1285,36 @@ mod tests {
             "a subdirectory belongs to its checkout"
         );
         assert_eq!(read_facts("/definitely/not/here"), RepoFacts::default());
+    }
+
+    #[test]
+    fn a_checkout_whose_git_files_hang_does_not_hold_placement() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        use std::time::{Duration, Instant};
+        static READS: AtomicUsize = AtomicUsize::new(0);
+        fn stuck(_: &str) -> RepoFacts {
+            READS.fetch_add(1, Ordering::SeqCst);
+            std::thread::sleep(Duration::from_millis(600));
+            RepoFacts {
+                root: Some("/stuck".into()),
+                owner: Some("someone".into()),
+            }
+        }
+        let path = "/hangs/on/open";
+        let wait = Duration::from_millis(50);
+        let started = Instant::now();
+        assert_eq!(read_facts_within(path, wait, stuck), RepoFacts::default());
+        // A second call while the first read is stuck neither waits nor
+        // starts another read.
+        assert_eq!(read_facts_within(path, wait, stuck), RepoFacts::default());
+        assert!(started.elapsed() < Duration::from_millis(400));
+        assert_eq!(READS.load(Ordering::SeqCst), 1);
+        // Once it ends, the next call gets its answer.
+        std::thread::sleep(Duration::from_millis(700));
+        assert_eq!(
+            read_facts_within(path, wait, stuck).root.as_deref(),
+            Some("/stuck")
+        );
     }
 
     #[test]
