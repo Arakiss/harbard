@@ -4,6 +4,11 @@ Harbard is alpha. Interfaces and the on-disk store may still change between rele
 
 ## Unreleased
 
+### Fixed
+
+- A workspace view no longer hangs on one checkout's git files. Each newly installed app was signed ad hoc, so macOS took it for a new program and asked again for access to files on an external volume; until someone answered, its read of a checkout's `.git/config` there waited, and the app, and serve behind it, stayed on "Reading channels and agents…". A read of a checkout's git files now waits at most 250 ms, then places the repository without them.
+- The app is signed with the same identity as the CLI when `~/.harbard/codesign-identity` (or `HARBARD_CODESIGN_IDENTITY`) names one, so the permissions macOS asks for once outlive every update. Without an identity it is signed ad hoc, as before, and the build says so.
+
 ## 0.3.0-alpha.20 — 2026-11-29
 
 ### Changed
